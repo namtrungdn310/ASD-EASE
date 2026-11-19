@@ -6,10 +6,10 @@
 | Nhánh hoàn thiện | `feature/firmware-telemetry-client-completion` từ dev1e73aea |
 | Phụ trách | Tân triển khai đầu và thử board; Trung hoàn thiện code sau PR #14, review |
 | Phụ thuộc |03/04;02 cho Dashboard |
-| Trạng thái |Code local READY_FOR_REVIEW; nghiệm thu WAITING_HARDWARE |
+| Trạng thái |IN_PROGRESS: đã nạp và nhận live DEVICE qua WS; còn Serial/Dashboard/StartStop/lỗi/tài nguyên thật |
 | Tài liệu |[Setup](05-SETUP.md), [kiểm tra](05-VERIFICATION.md), [bàn giao](05-HANDOFF.md), [nhật ký](05-IMPLEMENTATION-LOG.md), [tracker](PROGRESS.md) |
 
-Cập nhật 2026-11-03. Thiết bị ở chỗ Tân; merge phần dở PR #14 chưa có nghĩa hoàn tất05.
+Cập nhật 2026-11-05. Trung đã nạp COM7 thành công. Sau sửa PR #17 trên `fix/esp32-local-mqtt-integration`, backend sync1 và WS nhận3 frame DEVICE/ESP32-001 thật qua hotspot iPhone. Đang kiểm tra Serial, còn Dashboard/StartStop/lỗi/tài nguyên. Theo [rà soát](05-REVIEW-PR17.md) và [từng bước](05-LOCAL-BRINGUP.md); các kết quả 2026-11-03 dưới đây là lịch sử phần mềm.
 
 ## Mục tiêu và phạm vi
 
@@ -20,7 +20,7 @@ Giữ Serial để nạp/chẩn đoán, không thay kênh MQTT bằng USB. Nhán
 ## Phần code đã triển khai
 
 - [x] Core C++ portable dùng chung production/tests: serializer, epoch, lease, nonce, generation và chống thực thi lặp.
-- [x] Payload telemetry1.0 đúng mapping; null khi thiếu/cũ, GSR delta là tỷ lệ, quality0/modelnone/probabilitynull; chưa có movement score.
+- [x] Payload telemetry1.0 đúng mapping; null khi thiếu/cũ, GSR delta là tỷ lệ, quality0/modelnone/probabilitynull. Firmware0.2.1 thêm [điểm chuyển động kỹ thuật](../contracts/MOVEMENT_SCORE.md); chờ kiểm chứng trên ESP sau nạp.
 - [x] Metadata thời điểm mẫu và nhịp HR hợp lệ từ driver; dùng đồng hồ64 bit để kiểm tra freshness qua millis rollover.
 - [x] Snapshot copy qua queue1; chỉ gửi bản mới nhất mỗi1000 ms, không gom backlog sau reconnect.
 - [x] ESP-MQTT có publishQoS1, pin platform7.1.3/ArduinoJson7.4.3; giữ sensor libraries hiện có.
