@@ -3,13 +3,17 @@ from __future__ import annotations
 import json
 import math
 import re
+import sys
 from pathlib import Path
 
 import numpy as np
 
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from scripts import train_device_calibration as tdc
 
-ROOT = Path(__file__).resolve().parents[2]
 REPORT_PATH = ROOT / "ai/models/device/real-p01-v1/report.json"
 CANDIDATE_HEADER_PATH = ROOT / "ai/edge_firmware/include/model_generated_real_p01_v1.h"
 PROD_HEADER_PATH = ROOT / "ai/edge_firmware/include/model_generated.h"
