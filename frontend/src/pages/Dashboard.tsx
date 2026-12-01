@@ -1,5 +1,5 @@
 import { useEffect, useState, type MouseEvent } from "react";
-import { Activity, ChevronDown, CircleAlert, Monitor, FileChartColumn, PanelLeftClose, PanelLeftOpen, Waves } from "lucide-react";
+import { Activity, ChevronDown, CircleAlert, Monitor, FileChartColumn, PanelLeftClose, PanelLeftOpen, Users, Waves } from "lucide-react";
 import { DeviceStatus } from "../components/DeviceStatus";
 import { PredictionPanel } from "../components/PredictionPanel";
 import { AiReports } from "./AiReports";
@@ -16,6 +16,9 @@ import { heartRateDisplay } from "../utils/heartRateDisplay";
 
 export function Dashboard() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [previewCaptureOpen, setPreviewCaptureOpen] = useState<boolean>(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preview_capture") === "1",
+  );
   const { telemetry, points, connectionStatus, deviceIds, selectedDeviceId, setSelectedDeviceId,
     monitoring, connectionTimedOut, connectDevice, disconnectDevice, resetAiWindow } = useLiveTelemetry();
   const [page, setPage] = useState<"devices" | "reports">(() =>
@@ -55,6 +58,12 @@ export function Dashboard() {
           onClick={() => setSidebarCollapsed(value => !value)}>
           {sidebarCollapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
           <span>{sidebarCollapsed ? "Mở rộng" : "Thu gọn"}</span>
+        </button>
+        <button className="sidebar-nav-button" type="button" aria-label="Xem đối tượng thu thập"
+          title={sidebarCollapsed ? "Đối tượng thu thập (53)" : undefined}
+          onClick={() => setPreviewCaptureOpen(true)}>
+          <Users size={18} aria-hidden="true" />
+          <span>Đối tượng (53)</span>
         </button>
       </nav>
       <section className="sidebar-device-info" aria-label="Thông tin thiết bị">
@@ -123,7 +132,20 @@ export function Dashboard() {
         onViewDetails={() => { window.location.hash = "reports"; setPage("reports"); }} />
       </> : <AiReports key={selectedDeviceId} deviceId={selectedDeviceId} points={points} />}
     </main>
-    {pendingCapture && <DataLabelModal capture={pendingCapture} onClose={dismissCapture} />}
+    {pendingCapture ? (
+      <DataLabelModal capture={pendingCapture} onClose={dismissCapture} />
+    ) : previewCaptureOpen ? (
+      <DataLabelModal
+        capture={{
+          deviceId: selectedDeviceId ?? "ESP32-001",
+          sessionId: "PREVIEW-OFFLINE",
+          durationSeconds: 0,
+          samples: [],
+        }}
+        previewOnly
+        onClose={() => setPreviewCaptureOpen(false)}
+      />
+    ) : null}
     </div>
   </div>;
 }

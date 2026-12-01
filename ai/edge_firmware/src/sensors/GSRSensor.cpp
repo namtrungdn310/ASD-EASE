@@ -1,4 +1,5 @@
 #include "GSRSensor.h"
+#include <algorithm>
 #include <esp_timer.h>
 #include <cmath>
 #include <limits>
@@ -29,6 +30,10 @@ void GSRSensor::resetBaseline() {
   baseline_.reset();
   voltageFilter_.reset();
   conductanceFilter_.reset();
+  adcMedianHead_ = 0;
+  adcMedianCount_ = 0;
+  adcEma_ = 0.0f;
+  adcEmaInitialized_ = false;
 }
 
 GSRData GSRSensor::read() {
@@ -41,14 +46,21 @@ GSRData GSRSensor::read() {
   if (!ready_ || pin_ < 0) { data.status = GSRStatus::ERROR; return data; }
 
   uint32_t sum = 0;
+  uint32_t minRaw = GSR_ADC_MAX_VALUE;
+  uint32_t maxRaw = 0;
   bool clipped = false, rail = false;
   for (unsigned i = 0; i < GSR_AVERAGING_SAMPLES; ++i) {
     const uint32_t raw = analogRead(pin_);
     sum += raw;
+    if (raw < minRaw) minRaw = raw;
+    if (raw > maxRaw) maxRaw = raw;
     rail = rail || raw == 0 || raw >= GSR_ADC_MAX_VALUE;
     clipped = clipped || raw >= GSR_ADC_MAX_VALUE;
   }
-  data.rawADC = static_cast<uint16_t>((sum + GSR_AVERAGING_SAMPLES / 2) / GSR_AVERAGING_SAMPLES);
+  const uint32_t trimmedAdc = (GSR_AVERAGING_SAMPLES >= 4)
+      ? ((sum - minRaw - maxRaw + (GSR_AVERAGING_SAMPLES - 2) / 2) / (GSR_AVERAGING_SAMPLES - 2))
+      : ((sum + GSR_AVERAGING_SAMPLES / 2) / GSR_AVERAGING_SAMPLES);
+  data.rawADC = static_cast<uint16_t>(trimmedAdc);
   data.sampleUpdatedAtMs = millis();
   data.sampleMonotonicMs = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
   data.hasSampleTimestamp = true;
@@ -58,6 +70,22 @@ GSRData GSRSensor::read() {
     status_ = data.status = GSRStatus::SATURATED;
     return data;
   }
+
+  // Lọc Trung vị 5 mẫu + EMA (0.30) khử nhiễu răng cưa ADC khi tiếp xúc da cổ tay
+  adcMedianBuf_[adcMedianHead_] = data.rawADC;
+  adcMedianHead_ = (adcMedianHead_ + 1) % kAdcMedianWindow;
+  if (adcMedianCount_ < kAdcMedianWindow) ++adcMedianCount_;
+  std::array<uint16_t, kAdcMedianWindow> sortedAdc{};
+  for (size_t i = 0; i < adcMedianCount_; ++i) sortedAdc[i] = adcMedianBuf_[i];
+  std::sort(sortedAdc.begin(), sortedAdc.begin() + adcMedianCount_);
+  const float medianAdc = static_cast<float>(sortedAdc[adcMedianCount_ / 2]);
+  if (!adcEmaInitialized_) {
+    adcEma_ = medianAdc;
+    adcEmaInitialized_ = true;
+  } else {
+    adcEma_ = 0.30f * medianAdc + 0.70f * adcEma_;
+  }
+  data.rawADC = static_cast<uint16_t>(std::lround(adcEma_));
   if (!voltageCalibrated_) {
     // Có ADC raw; không dựng mV/µS từ Vref mặc định chưa kiểm chứng.
     status_ = data.status = GSRStatus::VALID;

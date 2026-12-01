@@ -6,6 +6,7 @@
 #include "processing/edge_ai_inference.h"
 #include "processing/hr_stability.h"
 #include "processing/impact_detector.h"
+#include "processing/ppg_beat_tracker.h"
 
 namespace {
 
@@ -105,6 +106,116 @@ void testHrStabilityFilter() {
     assert(filter.isFreshStable(t));
   }
   std::cout << "[PASS] testHrStabilityFilter\n";
+}
+
+void testKalmanHarmonicSawtoothAndMotionGating() {
+  asd::HrStabilityFilter filter;
+  uint64_t t = 10000;
+
+  // 1. Lock baseline around 72 bpm
+  for (int i = 0; i < 4; ++i) {
+    t += 1000;
+    filter.update(t, true, true, 72.0f, t, 0.0f);
+  }
+  assert(filter.isFreshStable(t));
+  const uint64_t anchorTsBeforeHarmonic = filter.lastStableAtMs();
+
+  // 2. Sustained 8s 2x harmonic lock (150, 149, 148, 147, 148, 149, 150, 148) matching real chart spike
+  const float harmonicLock[] = {150.0f, 149.0f, 148.0f, 147.0f, 148.0f, 149.0f, 150.0f, 148.0f};
+  for (float v : harmonicLock) {
+    t += 1000;
+    filter.update(t, true, true, v, t, 0.2f);
+    assert(!filter.isFreshStable(t));
+    assert(filter.lastStableAtMs() == anchorTsBeforeHarmonic);
+    assert(filter.rawFilteredEstimate() < 80.0f);
+  }
+
+  // Return to true ~72.5 bpm -> recovers smoothly
+  t += 1000;
+  filter.update(t, true, true, 73.0f, t, 0.0f);
+  t += 1000;
+  filter.update(t, true, true, 72.5f, t, 0.0f);
+  assert(filter.isFreshStable(t));
+  assert(std::fabs(filter.stableBpm() - 72.5f) < 2.0f);
+
+  // 3. Sawtooth jitter (+/- 2.25 bpm/s oscillation: 74.5 <-> 70.0, raw span 4.5 bpm) passes stepTooFast -> Kalman smooths it
+  float minKf = 999.0f, maxKf = 0.0f;
+  int sawAccepted = 0;
+  for (int i = 0; i < 10; ++i) {
+    t += 1000;
+    const float rawBoundedSaw = (i % 2 == 0) ? 74.5f : 70.0f;
+    filter.update(t, true, true, rawBoundedSaw, t, 0.0f);
+    if (filter.isFreshStable(t)) {
+      ++sawAccepted;
+      minKf = std::min(minKf, filter.stableBpm());
+      maxKf = std::max(maxKf, filter.stableBpm());
+    }
+  }
+  assert(sawAccepted >= 8);
+  assert(maxKf > minKf && (maxKf - minKf) < 3.2f);  // raw peak-to-peak was 4.5 bpm -> damped cleanly by Kalman
+
+  // 4. Adaptive R under high IMU motion attenuates sudden +7 bpm drift far more than still hand
+  asd::HrStabilityFilter calmFilter, movingFilter;
+  uint64_t tc = 1000;
+  for (int i = 0; i < 4; ++i) {
+    tc += 1000;
+    calmFilter.update(tc, true, true, 75.0f, tc, 0.0f);
+    movingFilter.update(tc, true, true, 75.0f, tc, 0.0f);
+  }
+  for (int i = 0; i < 3; ++i) {
+    tc += 1000;
+    const float v = 79.0f + 1.5f * static_cast<float>(i);  // 79, 80.5, 82
+    calmFilter.update(tc, true, true, v, tc, 0.0f);
+    movingFilter.update(tc, true, true, v, tc, 0.90f);
+  }
+  assert(movingFilter.rawFilteredEstimate() < calmFilter.rawFilteredEstimate() - 1.5f);
+
+  // 5. Brief 7s wrist contact loss after 65 bpm lock -> must NOT re-lock onto 150 bpm harmonic in 4 samples!
+  asd::HrStabilityFilter wristMemFilter;
+  uint64_t tw = 1000;
+  for (int i = 0; i < 4; ++i) {
+    tw += 1000;
+    wristMemFilter.update(tw, true, true, 65.0f, tw, 0.0f, 0.8f);
+  }
+  assert(wristMemFilter.isFreshStable(tw));
+  for (int i = 0; i < 7; ++i) {
+    tw += 1000;
+    wristMemFilter.update(tw, false, false, 0.0f, 0, 0.0f, 0.0f);
+  }
+  for (int i = 0; i < 6; ++i) {
+    tw += 1000;
+    wristMemFilter.update(tw, true, true, 150.0f, tw, 0.1f, 0.55f);
+    assert(!wristMemFilter.isFreshStable(tw));
+  }
+  // True ~66 bpm returns -> locks quickly in 3 samples
+  for (int i = 0; i < 3; ++i) {
+    tw += 1000;
+    wristMemFilter.update(tw, true, true, 66.0f + 0.1f * i, tw, 0.0f, 0.8f);
+  }
+  assert(wristMemFilter.isFreshStable(tw));
+  assert(std::fabs(wristMemFilter.stableBpm() - 66.2f) < 1.5f);
+
+  // 6. PpgBeatTracker must ignore brief wrist dicrotic/harmonic double peaks over 65 bpm baseline
+  asd::PpgBeatTracker bt;
+  uint64_t tb = 1000;
+  // Simulate ~65 bpm (920 ms period) sine-like PPG @ 50 Hz (20 ms step) for 8s
+  for (int i = 0; i < 400; ++i, tb += 20) {
+    const float phase = 2.0f * 3.14159265f * (static_cast<float>(i * 20) / 920.0f);
+    const uint32_t ir = static_cast<uint32_t>(100000.0f + 220.0f * std::sin(phase));
+    bt.update(ir, tb);
+  }
+  assert(bt.estimate().valid && std::fabs(bt.estimate().bpm - 65.2f) < 4.0f);
+  // Inject 2.5s of weak double-frequency wave (400 ms = 150 bpm, vpp ~ 26) -> must NOT unlock to 150 bpm!
+  for (int i = 0; i < 125; ++i, tb += 20) {
+    const float phase = 2.0f * 3.14159265f * (static_cast<float>(i * 20) / 400.0f);
+    const uint32_t ir = static_cast<uint32_t>(100000.0f + 18.0f * std::sin(phase));
+    bt.update(ir, tb);
+  }
+  assert(!bt.estimate().valid || bt.estimate().bpm < 110.0f);
+
+  std::cout << "[PASS] testKalmanHarmonicSawtoothAndMotionGating (sawSpan=" << (maxKf - minKf)
+            << ", calm=" << calmFilter.rawFilteredEstimate()
+            << ", moving=" << movingFilter.rawFilteredEstimate() << ")\n";
 }
 
 void testImpactDetector() {
@@ -472,6 +583,7 @@ void testFiveSecondGracePreservesStateAndProbabilityThenResetsCleanly() {
 
 int main() {
   testHrStabilityFilter();
+  testKalmanHarmonicSawtoothAndMotionGating();
   testImpactDetector();
   testSweatyHandsAndQuietStudyingVsRealStress();
   testMildSingleChannelDoesNotTriggerAttention();
@@ -482,6 +594,6 @@ int main() {
   testInPlaceResetRestoresCleanCalibrationWithoutStackTemporary();
   testNoFalseNormalOrCalibratingBeforeWristContact();
   testFiveSecondGracePreservesStateAndProbabilityThenResetsCleanly();
-  std::cout << "ALL 11 NATIVE EDGE AI UPGRADE TESTS PASSED!\n";
+  std::cout << "ALL 12 NATIVE EDGE AI UPGRADE TESTS PASSED!\n";
   return 0;
 }

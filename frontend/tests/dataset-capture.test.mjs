@@ -144,8 +144,36 @@ test("DataLabelModal renders batch badge, previous batch, cumulative samples and
   assert.ok(html.includes("Ngồi yên / thư giãn"));
   assert.ok(html.includes("Vận động bình thường"));
   assert.ok(html.includes("Người đeo (Subject ID)"));
+  assert.ok(html.includes("53 đối tượng"));
+  assert.ok(html.includes("REAL_P01"));
+  assert.ok(html.includes("REAL_P02"));
+  assert.ok(html.includes("REAL_P03"));
+  assert.ok(html.includes("THCS_HO_NGHINH_001"));
+  assert.ok(html.includes("THCS_HO_NGHINH_050"));
   assert.ok(html.includes('value="REAL_P02"'));
   assert.ok(!html.includes("Không stress"));
   assert.ok(html.includes("Lưu dữ liệu"));
   assert.ok(html.includes("Bỏ qua"));
+});
+
+test("DataLabelModal previewOnly mode renders all 53 presets and disables saving offline", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(DataLabelModal, {
+      capture: {
+        deviceId: "ESP32-001",
+        sessionId: "PREVIEW-OFFLINE",
+        durationSeconds: 0,
+        samples: [],
+      },
+      previewOnly: true,
+      onClose: () => {},
+    }),
+  );
+  assert.ok(html.includes("Xem trước"));
+  assert.ok(html.includes("Chế độ xem trước offline"));
+  assert.ok(html.includes("53 đối tượng"));
+  assert.ok(html.includes("THCS_HO_NGHINH_001"));
+  assert.ok(html.includes("THCS_HO_NGHINH_050"));
+  assert.ok(html.includes("Đóng"));
+  assert.match(html, /class="capture-btn-primary"[^>]*disabled/);
 });

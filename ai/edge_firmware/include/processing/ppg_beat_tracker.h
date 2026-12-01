@@ -166,22 +166,29 @@ class PpgBeatTracker {
           if (blankingWindow > 650) blankingWindow = 650;
         }
 
-        // Theo dõi chuỗi đỉnh đều đặn liên tiếp (trên mọi đỉnh vật lý) để phát hiện bước nhảy nhịp thực
-        // (vd 60 -> 120 bpm cho chuỗi 500, 500, 500, 500ms), phân biệt hẳn với dicrotic notch (luân phiên ngắn-dài).
+        // Theo dõi chuỗi đỉnh đều đặn liên tiếp để phát hiện bước nhảy nhịp thực (vd 60 -> 120 bpm),
+        // nhưng khóa chặt hơn khi bước mới nằm đúng bội đôi harmonic của nhịp hiện tại (dicrotic/cổ tay).
         bool unlockedFastStep = false;
         if (lastRrIntervalMs_ > 0 && lastCandidatePeakMs_ > 0 && measuredAtMs > lastCandidatePeakMs_) {
           const uint64_t peakDelta = measuredAtMs - lastCandidatePeakMs_;
           const bool fasterThanCurrent = peakDelta >= 280 && peakDelta <= 750 &&
                                          (peakDelta * 10ULL < lastRrIntervalMs_ * 7ULL);
-          if (fasterThanCurrent) {
+          const bool nearHarmonicHalfRr =
+              (peakDelta * 100ULL >= lastRrIntervalMs_ * 40ULL) &&
+              (peakDelta * 100ULL <= lastRrIntervalMs_ * 65ULL);
+          const long tolMs = nearHarmonicHalfRr ? 32L : 45L;
+          const uint8_t reqCount = nearHarmonicHalfRr ? 10U : 6U;
+          const float minFastVpp = nearHarmonicHalfRr ? 42.0f : 32.0f;
+
+          if (fasterThanCurrent && vpp >= minFastVpp) {
             if (lastCandidateDeltaMs_ > 0 &&
-                std::labs(static_cast<long>(peakDelta) - static_cast<long>(lastCandidateDeltaMs_)) <= 70) {
+                std::labs(static_cast<long>(peakDelta) - static_cast<long>(lastCandidateDeltaMs_)) <= tolMs) {
               ++fastCandidateCount_;
             } else {
               fastCandidateCount_ = 1;
             }
             lastCandidateDeltaMs_ = peakDelta;
-            if (fastCandidateCount_ >= 4) {
+            if (fastCandidateCount_ >= reqCount) {
               unlockedFastStep = true;
             }
           } else {
@@ -196,7 +203,7 @@ class PpgBeatTracker {
           // Kiểm tra loại trừ sóng phản xạ harmonic (xấp xỉ 1/2 khoảng RR trước đó)
           if (lastRrIntervalMs_ > 0 && validBeatCount_ >= 2) {
             long halfRr = static_cast<long>(lastRrIntervalMs_ / 2);
-            if (std::labs(static_cast<long>(delta) - halfRr) < 70) {
+            if (std::labs(static_cast<long>(delta) - halfRr) < 85) {
               acceptBeat = false;
             }
           }
@@ -213,6 +220,7 @@ class PpgBeatTracker {
             validBeatCount_ = std::max<size_t>(validBeatCount_, 2);
             medianBpm_ = stepBpm;
             smoothedBpm_ = stepBpm;
+            pendingOutlierBpm_ = 0.0f;
             emaInitialized_ = true;
             fastCandidateCount_ = 0;
             lastCandidateDeltaMs_ = 0;
@@ -227,31 +235,49 @@ class PpgBeatTracker {
         } else if (acceptBeat) {
           const float instantBpm = 60000.0f / static_cast<float>(delta);
           if (instantBpm >= kMinimumBpm && instantBpm <= kMaximumBpm) {
-            rates_[rateSpot_++] = instantBpm;
-            rateSpot_ %= kRateBufferSize;
+            // Chặn gai nhịp đơn lẻ (>22% lệch khỏi trung vị 8 nhịp): chỉ nhận nếu có 2 nhịp lệch tương đồng liên tiếp
+            bool beatConsistent = true;
+            if (validBeatCount_ >= 3 && medianBpm_ > 0.0f &&
+                std::fabs(instantBpm - medianBpm_) > 0.22f * medianBpm_) {
+              if (pendingOutlierBpm_ > 0.0f &&
+                  std::fabs(instantBpm - pendingOutlierBpm_) <= 0.12f * pendingOutlierBpm_) {
+                pendingOutlierBpm_ = 0.0f;
+              } else {
+                pendingOutlierBpm_ = instantBpm;
+                beatConsistent = false;
+              }
+            } else {
+              pendingOutlierBpm_ = 0.0f;
+            }
 
             lastRrIntervalMs_ = delta;
             lastBeatMs_       = measuredAtMs;
-            validBeatCount_++;
 
-            // Tính TRUNG VỊ khoảng RR (loại bỏ nhịp bất thường)
-            medianBpm_ = computeMedianBpm();
+            if (beatConsistent) {
+              rates_[rateSpot_++] = instantBpm;
+              rateSpot_ %= kRateBufferSize;
+              validBeatCount_++;
 
-            // EMA nhẹ trên TRUNG VỊ (làm mượt hiển thị)
-            if (!emaInitialized_) {
-              smoothedBpm_ = medianBpm_;
-              emaInitialized_ = true;
-            } else {
-              smoothedBpm_ = 0.30f * medianBpm_ + 0.70f * smoothedBpm_;
+              // Tính TRUNG VỊ khoảng RR (loại bỏ nhịp bất thường)
+              medianBpm_ = computeMedianBpm();
+
+              // EMA thích nghi trên TRUNG VỊ (mượt hơn khi biên độ sóng cổ tay yếu)
+              const float emaAlpha = (vpp < 65.0f) ? 0.22f : 0.30f;
+              if (!emaInitialized_) {
+                smoothedBpm_ = medianBpm_;
+                emaInitialized_ = true;
+              } else {
+                smoothedBpm_ = emaAlpha * medianBpm_ + (1.0f - emaAlpha) * smoothedBpm_;
+              }
+
+              result_.valid = validBeatCount_ >= 2;
+              result_.bpm = smoothedBpm_;
+              result_.instantaneousBpm = instantBpm;
+              result_.intervalMs = static_cast<uint32_t>(delta);
+              result_.measuredAtMs = measuredAtMs;
+              result_.peakToPeak = vpp;
+              result_.acceptedIntervals = static_cast<uint8_t>(std::min<size_t>(validBeatCount_, 255));
             }
-
-            result_.valid = validBeatCount_ >= 2;
-            result_.bpm = smoothedBpm_;
-            result_.instantaneousBpm = instantBpm;
-            result_.intervalMs = static_cast<uint32_t>(delta);
-            result_.measuredAtMs = measuredAtMs;
-            result_.peakToPeak = vpp;
-            result_.acceptedIntervals = static_cast<uint8_t>(std::min<size_t>(validBeatCount_, 255));
           }
         } else if (delta > 1800) {
           lastBeatMs_ = measuredAtMs;
@@ -318,6 +344,7 @@ class PpgBeatTracker {
 
   float medianBpm_ = 0.0f;
   float smoothedBpm_ = 0.0f;
+  float pendingOutlierBpm_ = 0.0f;
   bool emaInitialized_ = false;
   bool hasTime_ = false;
 };

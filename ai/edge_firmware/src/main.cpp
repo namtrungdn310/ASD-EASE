@@ -570,9 +570,16 @@ void loop() {
     Serial.println(F("[AI] Da reset cua so du lieu AI (60s) tu dau; giu nguyen cam bien chay lien tuc"));
   }
 
+  const float hrMotionLevel = (latestImu.valid && latestImu.movementValid)
+                                  ? std::max(0.0f, std::min(1.0f, latestImu.movementScore))
+                                  : 0.0f;
+  const float hrSqi = latestPpg.qualityAnalysisFresh
+                          ? std::max(0.0f, std::min(1.0f, latestPpg.qualityEvidence))
+                          : 0.70f;
   hrStability.update(qualityNow, latestPpg.fingerDetected,
                      latestPpg.valid && latestPpg.hasHeartRateTimestamp,
-                     latestPpg.heartRate, latestPpg.heartRateMonotonicMs);
+                     latestPpg.heartRate, latestPpg.heartRateMonotonicMs,
+                     hrMotionLevel, hrSqi);
 
   MAX30102Data filteredPpg = latestPpg;
   if (latestPpg.fingerDetected) {

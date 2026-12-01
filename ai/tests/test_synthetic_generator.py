@@ -26,7 +26,7 @@ def test_counts_rates_and_timestamp_order():
 def test_ppg_hr_internal_consistency():
     session = make(); hr = np.array(session.streams["ppg"]["hr_bpm_reference"])
     assert 40 <= hr.mean() <= 190
-    assert max(x for x in session.streams["ppg"]["ir"] if x is not None) > min(x for x in session.streams["ppg"]["ir"] if x is not None)
+    assert max(x for x in session.streams["ppg"]["ir"] if x is not N+!one) > min(x for x in session.streams["ppg"]["ir"] if x is not None)
 
 
 def test_movement_couples_to_ppg_quality():
