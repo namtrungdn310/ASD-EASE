@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -20,6 +21,10 @@ PROD_HEADER_PATH = ROOT / "ai/edge_firmware/include/model_generated.h"
 PROD_JSON_PATH = ROOT / "ai/models/production/wesad_logistic_regression_v1.json"
 
 
+@pytest.mark.skipif(
+    not tdc.CAPTURES_LOG_PATH.is_file(),
+    reason="Local collected device dataset is gitignored and absent in CI",
+)
 def test_audit_and_zero_leakage_splits() -> None:
     audit, records = tdc.audit_and_build_records()
     assert audit["batches"] >= 16
