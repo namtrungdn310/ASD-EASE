@@ -10,6 +10,7 @@
 #include "MAX30102Sensor.h"
 #include "MPU6050Sensor.h"
 #include "model_config.h"
+#include "processing/ai_result.h"
 #include "model_generated.h"
 #if ASD_ENABLE_DEVICE_HYBRID
 #include "model_generated_real_p01_v1.h"
@@ -33,11 +34,7 @@ namespace asd {
 // =============================================================================
 class EdgeAiInference {
  public:
-  enum class StressTier : uint8_t {
-    NONE = 0,
-    MODERATE = 1,
-    HIGH_STRESS = 2,
-  };
+  using StressTier=AiStressTier;
 
   static constexpr float kModerateEnterThreshold  = 0.80f;
   static constexpr float kHighEnterThreshold      = 0.90f;
@@ -81,36 +78,8 @@ class EdgeAiInference {
     return StressTier::NONE;
   }
 
-  struct Result {
-    uint64_t inferenceSequence = 0;
-    uint64_t evaluatedAtBootMs = 0;
-    float calibratedProbability = -1.0f;
-    const char* featureVersion = "edge-features-v1";
-    const char* policyVersion = "edge-policy-v1";
-    const char* reasonCode = "NONE";
-    bool available = EDGE_MODEL_AVAILABLE;
-    bool hasProbability = false;
-    float probability = -1.0f;
-    float logit = 0.0f;
-    uint8_t windowSeconds = 0;
-    uint32_t nextInferenceMs = 0;
-    uint64_t windowEndBootMs = 0;
-    uint32_t lastUpdateUs = 0, maxUpdateUs = 0;
-    const char* state = "UNCERTAIN";
-    StressTier tier = StressTier::NONE;
-    uint8_t highHoldSeconds = 0;
-    bool teacherAlertTriggered = false;
-    const char* modelVersion = EDGE_MODEL_AVAILABLE ? ASD_ACTIVE_MODEL_VERSION : "none";
-    float rawProbability = -1.0f;
-    float edaBaselineUs = 1.9574f;
-    float restingHrBpm = 75.0f;
-    float rmssdMs = -1.0f;
-    float restingRmssdMs = -1.0f;
-    float gyroRms = 0.0f;
-    float vasoRatio = 1.0f;
-    bool quietHandGuarded = false;
-    bool repeatedImpactTriggered = false;
-    uint8_t impacts30s = 0;
+  struct Result : AiInferenceResult {
+    Result(){ available=EDGE_MODEL_AVAILABLE; modelVersion=EDGE_MODEL_AVAILABLE?ASD_ACTIVE_MODEL_VERSION:"none"; }
   };
 
   void reset() {

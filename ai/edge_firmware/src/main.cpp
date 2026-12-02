@@ -7,9 +7,10 @@
 #include "MAX30102Sensor.h"
 #include "processing/ppg_wrist.h"
 #include "processing/ppg_wrist_motion.h"
-#include "processing/edge_ai_inference.h"
 #if ASD_USE_SHARED_MODEL
 #include "processing/shared_edge_ai.h"
+#else
+#include "processing/edge_ai_inference.h"
 #endif
 #include "processing/hr_stability.h"
 #include "processing/impact_detector.h"
@@ -19,6 +20,7 @@
 #include "communication/mqtt_transport.h"
 #include "communication/telemetry_serializer.h"
 #include "communication/network_settings.h"
+#include "communication/raw_transport.h"
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -32,6 +34,8 @@ static MAX30102Sensor ppgSensor;
 static MPU6050Sensor  imuSensor;
 static GSRSensor      gsrSensor;
 static void observeMotion(const MPU6050Data& imu) {
+  if(imu.valid&&imu.hasSampleTimestamp)rawRecordImu(imu.sampleMonotonicMs,
+      {{imu.rawAx/9.80665f,imu.rawAy/9.80665f,imu.rawAz/9.80665f,imu.rawGx_deg,imu.rawGy_deg,imu.rawGz_deg}});
   asd::PpgMotionSample sample{};sample.at=imu.sampleMonotonicMs;
   sample.valid=imu.valid && imu.hasSampleTimestamp && imu.gyroCalibrated;
   sample.axes={{imu.rawAx/9.80665f,imu.rawAy/9.80665f,imu.rawAz/9.80665f,
@@ -134,7 +138,7 @@ static const char* imuStatusStr(IMUStatus s) {
 static void emitPrettyText(const MAX30102Data& ppg,
                            const MPU6050Data&  imu,
                            const GSRData&      gsr,
-                           const asd::EdgeAiInference::Result& ai,
+                           const asd::AiInferenceResult& ai,
                            unsigned long       now) {
   Serial.println(F("\n================================================================"));
   Serial.printf(" ASD-EASE | %s | Uptime: %.1fs | I2C: %s\n",
@@ -201,7 +205,7 @@ static void emitPrettyText(const MAX30102Data& ppg,
   // ── [4] AI TinyML — Dự đoán trạng thái ────────────────────────────────────
   Serial.printf(" [AI]   %s (%s)  |  Mô hình: %s",
                 ai.state ? ai.state : "UNCERTAIN",
-                asd::EdgeAiInference::stressTierName(ai.tier),
+                asd::stressTierName(ai.tier),
                 ai.modelVersion ? ai.modelVersion : "none");
   if (ai.hasProbability) {
 #if ASD_USE_SHARED_MODEL
@@ -235,7 +239,7 @@ static void emitPrettyText(const MAX30102Data& ppg,
 static void emitPrettyJson(const MAX30102Data& ppg,
                            const MPU6050Data&  imu,
                            const GSRData&      gsr,
-                           const asd::EdgeAiInference::Result& ai,
+                           const asd::AiInferenceResult& ai,
                            unsigned long       now) {
   JsonDocument doc;
 
@@ -309,7 +313,7 @@ static void emitPrettyJson(const MAX30102Data& ppg,
 static void emitOutput(const MAX30102Data& ppg,
                        const MPU6050Data&  imu,
                        const GSRData&      gsr,
-                       const asd::EdgeAiInference::Result& ai,
+                       const asd::AiInferenceResult& ai,
                        unsigned long       now, OutputFormat format) {
   if (format == OutputFormat::PRETTY_JSON) {
     emitPrettyJson(ppg, imu, gsr, ai, now);
@@ -329,7 +333,7 @@ struct DiagnosticSnapshot {
   uint32_t now;
   OutputFormat format;
   asd::PpgHybridStats hybrid;
-  asd::EdgeAiInference::Result ai;
+  asd::AiInferenceResult ai;
 };
 static QueueHandle_t diagnosticQueue = nullptr;
 struct PpgTraceFrame {
@@ -340,6 +344,7 @@ struct PpgTraceFrame {
 static QueueHandle_t ppgTraceQueue = nullptr;
 static std::atomic<uint32_t> traceStarted{0}, traceDropped{0};
 static void observePpg(uint64_t measured, uint32_t red, uint32_t ir) {
+  rawRecordPpg(measured,red,ir);
   const uint32_t started = traceStarted.load();
   if (!ppgTraceQueue || started == 0 || uint32_t(millis() - started) >= 60000) return;
   const PpgTraceFrame frame{measured,red,ir,ppgSensor.motionAt(measured),
@@ -503,8 +508,8 @@ void setup() {
       vQueueDelete(diagnosticQueue); diagnosticQueue = nullptr;
     }
     if (!diagnosticQueue) Serial.println(F("[LOG] Không đủ bộ nhớ; tắt log định kỳ, sensing/MQTT vẫn chạy"));
-    if (diagnosticQueue && ppgTraceQueue) ppgSensor.setSampleObserver(observePpg);
   }
+  ppgSensor.setSampleObserver(observePpg);
 }
 
 // =============================================================================
@@ -533,7 +538,9 @@ void loop() {
   static GSRData      latestGsr;
   static asd::WristMotionGuard wristMotion;
   static asd::HrStabilityFilter hrStability;
+#if !ASD_USE_SHARED_MODEL
   static asd::ImpactDetector impactDetector;
+#endif
 #if ASD_USE_SHARED_MODEL
   static asd::SharedEdgeAiInference edgeAi;
 #else
@@ -547,9 +554,11 @@ void loop() {
   if (asd::sampleDue(now, lastImuReadMs, kImuIntervalMs)) {
     latestImu = imuSensor.read();
     imuSamples = latestImu.newSamples;
+#if !ASD_USE_SHARED_MODEL
     impactDetector.update(latestImu.sampleMonotonicMs,
                           latestImu.valid && latestImu.hasSampleTimestamp,
                           latestImu.ax, latestImu.ay, latestImu.az);
+#endif
   }
   if (asd::sampleDue(now, lastPpgReadMs, kPpgIntervalMs)) {
     latestPpg = ppgSensor.read();
@@ -580,13 +589,22 @@ void loop() {
   if (asd::sampleDue(now, lastGsrReadMs, kGsrIntervalMs)) {
     latestGsr = gsrSensor.read();
     gsrNew = latestGsr.hasSampleTimestamp;
+    if(gsrNew)rawRecordGsr(latestGsr.sampleMonotonicMs,latestGsr.rawADC);
   }
 
   const uint64_t qualityNow = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
-  if (mqttConsumeAiResetRequest() || serialResetRequested) {
+  rawRecordTick(qualityNow);
+  const int aiResetKind=mqttConsumeAiResetRequest();
+  if (aiResetKind || serialResetRequested) {
+#if ASD_USE_SHARED_MODEL
+    edgeAi.reset(aiResetKind==2?"NEW_SUBJECT":"OPERATOR");
+#else
     edgeAi.reset();
-    mqttCompleteAiReset();
+#endif
+    if(aiResetKind==2){ppgSensor.resetCalculations();hrStability.reset();latestPpg={};}
+#if !ASD_USE_SHARED_MODEL
     impactDetector.clearHistory();
+#endif
     Serial.println(F("[AI] Da reset cua so du lieu AI (60s) tu dau; giu nguyen cam bien chay lien tuc"));
   }
 
@@ -621,13 +639,15 @@ void loop() {
     }
   }
 
-  const bool suppressSingleImpact = impactDetector.inSingleImpactTransient(qualityNow);
-  const uint8_t impacts30s = impactDetector.countWithin(qualityNow, 30000ULL);
 #if ASD_USE_SHARED_MODEL
   const uint64_t aiStartedUs=esp_timer_get_time();
-#endif
+  const auto& aiResult=edgeAi.update(qualityNow,filteredPpg,latestImu,latestGsr);
+#else
+  const bool suppressSingleImpact = impactDetector.inSingleImpactTransient(qualityNow);
+  const uint8_t impacts30s = impactDetector.countWithin(qualityNow, 30000ULL);
   const auto& aiResult = edgeAi.update(qualityNow, filteredPpg, latestImu, latestGsr,
                                        suppressSingleImpact, impacts30s);
+#endif
 #if ASD_USE_SHARED_MODEL
   edgeAi.recordTiming(static_cast<uint32_t>(esp_timer_get_time()-aiStartedUs));
 #endif
@@ -652,15 +672,28 @@ void loop() {
   snapshot.inferenceReason = aiResult.reasonCode;
 #if ASD_USE_SHARED_MODEL
   snapshot.hasAiLifecycle = true;
+  snapshot.aiLifecycleVersion = 3;
+  snapshot.aiMeasurementId = aiResult.measurementId;
+  snapshot.aiMeasurementState = aiResult.measurementState;
+  snapshot.aiResetReason = aiResult.resetReason;
+  snapshot.hrMeasuredAtBootMs = aiResult.hrMeasuredAtBootMs;
+  snapshot.policyProbabilityPpm = aiResult.policyProbabilityPpm;
+  snapshot.modelClass = aiResult.modelClass;
   snapshot.aiWindowSeconds = aiResult.windowSeconds;
   snapshot.aiNextInferenceMs = aiResult.nextInferenceMs;
+  snapshot.aiGraceRemainingMs = aiResult.graceRemainingMs;
   snapshot.aiWindowEndBootMs = aiResult.windowEndBootMs;
-  snapshot.aiTier = asd::EdgeAiInference::stressTierName(aiResult.tier);
+  snapshot.aiTier = asd::stressTierName(aiResult.tier);
 #endif
   snapshot.featureVersion = aiResult.featureVersion;
   snapshot.policyVersion = aiResult.policyVersion;
   snapshot.modelVersion = aiResult.modelVersion;
   mqttUpdateSnapshot(snapshot);
+#if ASD_USE_SHARED_MODEL
+  if(aiResetKind)mqttCompleteAiReset(aiResult.measurementId);
+#else
+  if(aiResetKind)mqttCompleteAiReset(1);
+#endif
 
   mqttRecordSensing(now, ppgSamples, imuSamples, gsrNew);
 

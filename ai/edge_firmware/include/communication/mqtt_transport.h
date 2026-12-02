@@ -19,5 +19,6 @@ bool mqttTransportSetup();
 void mqttUpdateSnapshot(const asd::ReadingSnapshot& snapshot);
 void mqttRecordSensing(uint32_t now, uint32_t ppgSamples, uint32_t imuSamples, bool gsrNew);
 MqttStats mqttGetStats();
-bool mqttConsumeAiResetRequest();
-void mqttCompleteAiReset();
+// 0 none, 1 same subject, 2 new subject. Sensing remains the sole reset owner.
+int mqttConsumeAiResetRequest();
+void mqttCompleteAiReset(uint64_t measurementId);

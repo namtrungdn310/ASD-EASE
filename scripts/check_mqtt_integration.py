@@ -101,6 +101,22 @@ async def verify(base, environment, directory, port, passwords, container, backe
                     assert frame["movement"]["angular_velocity"] == {"x": -90, "y": 0, "z": 20.5}
                     print("PASS native telemetry1.1: six signed IMU axes preserved through broker/backend/WS")
                 print("PASS real broker: HTTP Start -> MQTT command/ACK -> DB RECORDING -> WebSocket telemetry")
+                if hasattr(device,'native'):
+                    # Nested lifecycle fixtures are emitted by the actual C++
+                    # serializer in check_measurement_quality; only the transport
+                    # identity/session/time envelope is adapted for this harness.
+                    examples=json.loads((ROOT/'docs/contracts/lifecycle_v3_examples.json').read_text())
+                    injected=-1
+                    for example in examples:
+                        injected=max(injected+1,device.timestamp()+1)
+                        sent=example|{'device_id':'SIM-001','session_id':body['session_id'],'timestamp_ms':injected}
+                        device.client.publish(device.prefix+'telemetry',json.dumps(sent),qos=0,retain=False)
+                        while True:
+                            received=json.loads(await asyncio.wait_for(ws.recv(),5))
+                            if (received.get('inference') or {}).get('policy_version')=='shared-alert-v2':break
+                        assert received['inference']==sent['inference']
+                        assert received['prediction']==sent['prediction']
+                    print('PASS actual C++ lifecycle3 warmup/READY -> authenticated broker -> DB -> WS, unchanged policy/class metadata')
                 epoch = device.epoch
                 generation = device.generation
                 repeated = await client.post("/api/v1/sessions/start", json=body)

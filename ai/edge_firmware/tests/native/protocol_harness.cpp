@@ -30,7 +30,11 @@ int main() {
     else if (operation == "tick") protocol->tick(now);
     else if (operation == "resync") protocol->requestSynchronization(now);
     else if (operation == "take_ai_reset") result["reset_requested"] = protocol->takeAiReset();
-    else if (operation == "complete_ai_reset") protocol->completeAiReset();
+    else if (operation == "complete_ai_reset") protocol->completeAiReset(input["measurement_id"] | uint64_t(0));
+    else if (operation == "raw_config") {
+      std::string summary;serializeJson(input["summary"],summary);
+      protocol->setRawCallbacks([](uint64_t,const char*){return true;},[summary](uint64_t){return summary;});
+    }
     else if (operation == "motion_reset") movement.reset();
     else if (operation == "budget") protocol->transportPending(input["count"] | 0U, input["bytes"] | 0U);
     else if (operation == "burst") {

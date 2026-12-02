@@ -45,8 +45,15 @@ struct ReadingSnapshot {
   bool hasAiLifecycle = false;
   uint8_t aiWindowSeconds = 0;
   uint32_t aiNextInferenceMs = 0;
+  uint16_t aiGraceRemainingMs = 0;
   uint64_t aiWindowEndBootMs = 0;
   const char* aiTier = "NONE";
+  uint8_t aiLifecycleVersion = 2;
+  uint64_t aiMeasurementId = 1, hrMeasuredAtBootMs = 0;
+  const char* aiMeasurementState = "WAITING";
+  const char* aiResetReason = "BOOT";
+  int32_t policyProbabilityPpm = -1;
+  int8_t modelClass = -1;
 };
 bool validId(const std::string& value);
 bool parseObject(const std::string& wire, JsonDocument& document);
@@ -57,6 +64,9 @@ std::string telemetryJson(const ReadingSnapshot& snapshot, uint64_t now,
 class SessionProtocol {
  public:
   using IdFactory = std::function<std::string()>;
+  using RawStart=std::function<bool(uint64_t,const char*)>;
+  using RawStop=std::function<std::string(uint64_t)>;
+  void setRawCallbacks(RawStart start,RawStop stop){rawStart_=start;rawStop_=stop;}
   SessionProtocol(std::string device, std::string origin, std::string firmware,
                   std::string boot, Profile profile, IdFactory ids);
   void connected(const std::string& connection, uint64_t now);
@@ -68,7 +78,8 @@ class SessionProtocol {
                bool retained, uint64_t now);
   bool pop(Outbound& output);
   bool takeAiReset(){bool pending=resetRequested_;resetRequested_=false;return pending;}
-  void completeAiReset();
+  bool resetForNewSubject() const { return resetKind_ == "NEW_SUBJECT"; }
+  void completeAiReset(uint64_t measurementId=0);
   bool telemetry(const ReadingSnapshot& snapshot, uint64_t now, Outbound& output) const;
   std::string presence(bool online) const;
   const std::string& state() const { return state_; }
@@ -82,7 +93,7 @@ class SessionProtocol {
   const std::string& lastError() const { return error_; }
  private:
   struct Cached {
-    std::string id, session, action, fingerprint, result, reason;
+    std::string id, session, action, fingerprint, result, reason, rawSummary;
     uint64_t generation = 0, timestamp = 0;
   };
   void envelope(JsonDocument& document, const char* type) const;
@@ -95,6 +106,9 @@ class SessionProtocol {
   bool fail(const char* reason);
   bool resetCommand(JsonObjectConst document,uint64_t now);
   std::string resetId_, resetRequest_, appliedResetId_;
+  std::string resetKind_="SAME_SUBJECT", appliedResetKind_="SAME_SUBJECT";
+  uint64_t appliedMeasurementId_=0;
+  bool resetV11_=false;
   bool resetRequested_=false;
   std::string device_, origin_, firmware_, boot_, connection_, request_;
   Profile profile_;
@@ -109,5 +123,6 @@ class SessionProtocol {
   size_t outgoingBytes_ = 0;
   size_t externalCount_ = 0, externalBytes_ = 0;
   std::deque<Outbound> outgoing_;
+  RawStart rawStart_;RawStop rawStop_;
 };
 }  // namespace asd

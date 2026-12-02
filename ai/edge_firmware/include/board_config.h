@@ -20,7 +20,7 @@
 
 #ifndef FIRMWARE_VERSION
 #if defined(ASD_USE_SHARED_MODEL) && ASD_USE_SHARED_MODEL
-#define FIRMWARE_VERSION "0.5.0-shared32-rr"
+#define FIRMWARE_VERSION "0.5.2-shared32-rr"
 #elif ASD_PPG_TRACKER_ENABLED
 #define FIRMWARE_VERSION "0.5.0-rr-hardening"
 #else

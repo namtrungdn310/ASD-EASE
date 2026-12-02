@@ -27,6 +27,7 @@ services:
       MQTT_LOCK_FILE: /app/storage/mqtt-receiver.lock
     ports:
       - "${APP_BIND_IP:-127.0.0.1}:${BACKEND_HOST_PORT:-8002}:8000"
+      - "${RAW_BIND_IP:-127.0.0.1}:${RAW_HOST_PORT:-8003}:8000"
     volumes:
       - backend-storage:/app/storage
       - ./ai/data/collected:/app/storage/collected

@@ -1,5 +1,6 @@
 #include "communication/mqtt_transport.h"
 #include "communication/network_settings.h"
+#include "communication/raw_transport.h"
 #include "board_config.h"
 #include <WiFi.h>
 #include <mqtt_client.h>
@@ -15,8 +16,9 @@ MqttStats stats;
 QueueHandle_t snapshotQueue = nullptr, inbox = nullptr, published = nullptr, subscribed = nullptr;
 TaskHandle_t worker = nullptr;
 esp_mqtt_client_handle_t client = nullptr;
-std::atomic<bool> connected{false}, connectionFailed{false}, aiResetRequested{false};
-std::atomic<bool> aiResetCompleted{false};
+std::atomic<bool> connected{false}, connectionFailed{false};
+std::atomic<int> aiResetRequested{0};
+uint64_t aiResetCompleted=0; // Protected by statsMux; no non-lock-free 64-bit atomic on Xtensa.
 std::atomic<int> fatalReason{0}, lastTransportError{0};
 std::atomic<int> lastMqttErrorType{0}, lastTlsStackError{0}, lastSocketError{0};
 std::atomic<uint32_t> lastTransportErrorAtMs{0};
@@ -161,9 +163,14 @@ static const char* wifiStatusText(wl_status_t s) {
 }
 
 void networkTask(void*) {
+  static_assert(PPG_EFFECTIVE_RATE_HZ==50 && IMU_SAMPLE_RATE_HZ==50 && GSR_SAMPLE_RATE_HZ==20,
+    "Raw recorder profile must change with the acquisition contract");
   const std::string boot = randomId();
   asd::SessionProtocol protocol(MQTT_DEVICE_ID, "DEVICE", ASD_FIRMWARE_VERSION,
     boot, {PPG_EFFECTIVE_RATE_HZ, IMU_SAMPLE_RATE_HZ, GSR_SAMPLE_RATE_HZ}, randomId);
+  if(rawTransportSetup())protocol.setRawCallbacks(rawRecordingStart,[](uint64_t now){
+    const auto summary=rawRecordingStop(now);JsonDocument d;asd::rawSummaryJson(d.to<JsonObject>(),summary);
+    std::string result;serializeJson(d,result);return result;});
   Serial.printf("[MQTT] boot=%s firmware=%s\n", boot.c_str(), ASD_FIRMWARE_VERSION);
   prefix = std::string("asd-ease/v1/DEVICE/") + MQTT_DEVICE_ID + "/";
   presenceTopic = prefix + "presence";
@@ -254,8 +261,9 @@ void networkTask(void*) {
         for (int i=0; i<8 && xQueueReceive(inbox, &packet, 0) == pdTRUE; ++i) {
           protocol.receive(packet.suffix, packet.payload, packet.retained, now);
         }
-        if(protocol.takeAiReset())aiResetRequested.store(true,std::memory_order_release);
-        if(aiResetCompleted.exchange(false,std::memory_order_acq_rel))protocol.completeAiReset();
+        if(protocol.takeAiReset())aiResetRequested.store(protocol.resetForNewSubject()?2:1,std::memory_order_release);
+        portENTER_CRITICAL(&statsMux);const auto completed=aiResetCompleted;aiResetCompleted=0;portEXIT_CRITICAL(&statsMux);
+        if(completed)protocol.completeAiReset(completed);
         protocol.tick(now);
         if (protocol.generation() != loggedGeneration || protocol.state() != loggedState) {
           loggedGeneration = protocol.generation(); loggedState = protocol.state();
@@ -364,7 +372,7 @@ void mqttRecordSensing(uint32_t now, uint32_t ppgSamples, uint32_t imuSamples, b
 MqttStats mqttGetStats() {
   portENTER_CRITICAL(&statsMux); auto copy = stats; portEXIT_CRITICAL(&statsMux); return copy;
 }
-bool mqttConsumeAiResetRequest() {
-  return aiResetRequested.exchange(false, std::memory_order_acq_rel);
+int mqttConsumeAiResetRequest() {
+  return aiResetRequested.exchange(0, std::memory_order_acq_rel);
 }
-void mqttCompleteAiReset(){aiResetCompleted.store(true,std::memory_order_release);}
+void mqttCompleteAiReset(uint64_t measurementId){portENTER_CRITICAL(&statsMux);aiResetCompleted=measurementId;portEXIT_CRITICAL(&statsMux);}

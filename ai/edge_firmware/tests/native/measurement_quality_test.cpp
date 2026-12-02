@@ -104,5 +104,30 @@ int main() {
   snapshot.aiTier="MODERATE";
   packet=emit(snapshot,90000);
   check(packet["inference"]["lifecycle"]["tier"]=="MODERATE","authoritative tier lost");
+  snapshot.capturedAtMs=90000;snapshot.aiGraceRemainingMs=5200;
+  packet=emit(snapshot,90200);
+  check(packet["inference"]["lifecycle"]["version"]==2 &&
+        packet["inference"]["lifecycle"]["grace_remaining_ms"]==5000,
+        "measurement grace lost or snapshot age not deducted");
+  packet=emit(snapshot,96000);
+  check(packet["inference"]["lifecycle"]["grace_remaining_ms"]==0,"expired grace underflowed");
+  check(packet["prediction"]["probability"].isNull() && packet["prediction"]["state"]=="UNCERTAIN" &&
+        packet["inference"]["raw_probability"].isNull(),"expired held prediction presented as active");
+  snapshot.aiLifecycleVersion=3;snapshot.policyVersion="shared-alert-v2";
+  snapshot.hrQuality.score=.2f;snapshot.hrQuality.reason=asd::QualityReason::WeakSignal;
+  snapshot.aiMeasurementId=8;snapshot.aiMeasurementState="WARMING";
+  snapshot.aiResetReason="NEW_SUBJECT";snapshot.aiWindowSeconds=18;snapshot.aiNextInferenceMs=42000;
+  snapshot.aiGraceRemainingMs=0;snapshot.aiWindowEndBootMs=0;snapshot.inferenceAtBootMs=0;
+  snapshot.predictionState="CALIBRATING";snapshot.predictionProbability=snapshot.rawProbability=-1;
+  snapshot.aiTier="NONE";
+  packet=emit(snapshot,90000);
+  check(packet["inference"]["lifecycle"]["measurement_id"]=="8","measurement ID lost");
+  snapshot.aiWindowSeconds=60;snapshot.aiNextInferenceMs=10000;
+  snapshot.aiWindowEndBootMs=snapshot.inferenceAtBootMs=90000;
+  snapshot.aiMeasurementState="READY";snapshot.policyProbabilityPpm=470000;snapshot.modelClass=1;
+  snapshot.predictionState="NORMAL";snapshot.predictionProbability=snapshot.rawProbability=.47f;
+  packet=emit(snapshot,90000);
+  check(packet["inference"]["lifecycle"]["model_class"]==1 && packet["prediction"]["state"]=="NORMAL",
+      "research class incorrectly became alert tier");
   std::cout << "PASS: " << cases << " measurement quality cases\n";
 }

@@ -95,7 +95,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--container',default='asd-ease-esp32-trung-backend-1')
     parser.add_argument('--device',default='ESP32-001')
-    parser.add_argument('--firmware',default='0.5.0-shared32-rr')
+    parser.add_argument('--firmware',default='0.5.2-shared32-rr')
     parser.add_argument('--model',default='shared_stress_all15_wesad_refit_v1')
     parser.add_argument('--minimum-seconds',type=int,default=7200)
     parser.add_argument('--wait-seconds',type=int,default=7500)

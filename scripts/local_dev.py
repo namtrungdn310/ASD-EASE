@@ -169,11 +169,18 @@ def prepare(root=ROOT, *, addresses=None, primary_addresses=None, provisioner=pr
     if not identity.get('password') or not identity.get('username') or identity['username'] == backend.get('MQTT_USERNAME'):
         raise ValueError('Credential thiết bị phải riêng với backend.')
 
+    raw_port=int(environment.get('RAW_HOST_PORT','8003'))
+    if not 1<=raw_port<=65535:raise ValueError('RAW_HOST_PORT phải thuộc 1..65535.')
+    raw_token=identity.get('http_token','')
+    if raw_token:
+        registered=next(row for row in registry if row.get('device_id')==device_id)
+        if raw_token!=registered.get('http_token'):raise ValueError('HTTP identity không khớp registry; giữ cấu hình để đối chiếu.')
     updated = set_definitions(source, {
         'ASD_NETWORK_ENABLED': 1, 'MQTT_DEVICE_ID': device_id,
         'MQTT_BROKER_HOST': host, 'MQTT_BROKER_PORT': port,
         'MQTT_USERNAME': identity['username'], 'MQTT_PASSWORD': identity['password'],
         'MQTT_USE_TLS': 0, 'ASD_ALLOW_INSECURE_LAN': 1, 'BACKEND_HOST': host,
+        'BACKEND_PORT':raw_port,'DEVICE_HTTP_TOKEN':raw_token,'ASD_RAW_ENABLED':int(bool(raw_token)),
     })
     changed = not exists or updated != source
     if changed:
@@ -184,7 +191,8 @@ def prepare(root=ROOT, *, addresses=None, primary_addresses=None, provisioner=pr
         'AUTO_SESSION_ENABLED': 'true', 'AUTO_SESSION_DEVICE_ID': device_id})
     relative = './' + directory.relative_to(root).as_posix()
     compose = {'COMPOSE_PROJECT_NAME': project, 'MQTT_LOCAL_DIR': relative,
-               'MQTT_BIND_IP': host, 'MQTT_HOST_PORT': str(port), 'APP_BIND_IP': '127.0.0.1'}
+               'MQTT_BIND_IP': host, 'MQTT_HOST_PORT': str(port), 'APP_BIND_IP': '127.0.0.1',
+               'RAW_BIND_IP':host,'RAW_HOST_PORT':str(raw_port)}
     write_env(root / '.env', compose)
     return {'compose': compose, 'credentialsDirectory': str(directory), 'deviceId': device_id,
             'brokerHost': host, 'lanHosts': lan_hosts, 'brokerPort': port, 'firmwareChanged': changed,

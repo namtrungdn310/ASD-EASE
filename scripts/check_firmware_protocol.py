@@ -98,6 +98,17 @@ class FirmwareProtocolTests(unittest.TestCase):
         self.assertFalse(self.call('receive',100,suffix='ai/reset',payload=payload)['accepted'])
         self.assertFalse(self.call('take_ai_reset',101)['reset_requested'])
 
+    def test_new_wearer_reset_requires_completed_measurement_and_cannot_change_kind(self):
+        payload={key:self.request[key] for key in ('control_version','device_id','data_origin','boot_id','connection_id','request_id')}
+        payload.update(control_version='1.1',message_type='AI_RESET',command_id='WEARER-RESET',expires_in_ms=30000,reset_kind='NEW_SUBJECT')
+        self.assertTrue(self.call('receive',10,suffix='ai/reset',payload=payload)['accepted'])
+        self.assertTrue(self.call('take_ai_reset',11)['reset_requested'])
+        self.assertEqual(self.call('complete_ai_reset',12)['out'],[])
+        ack=self.call('complete_ai_reset',13,measurement_id=9)['out'][0]['payload']
+        self.assertEqual((ack['control_version'],ack['reset_kind'],ack['measurement_id']),('1.1','NEW_SUBJECT','9'))
+        self.assertEqual(self.call('receive',14,suffix='ai/reset',payload=payload)['out'][0]['payload'],ack)
+        self.assertFalse(self.call('receive',15,suffix='ai/reset',payload=payload|{'reset_kind':'SAME_SUBJECT'})['accepted'])
+
     def test_start_requires_application_confirmation(self):
         result = self.command()
         self.assertEqual(result["state"], "RECORDING")
@@ -107,6 +118,18 @@ class FirmwareProtocolTests(unittest.TestCase):
         frame = self.call("telemetry", 1010, snapshot=self.fresh_snapshot())["telemetry"]
         self.assertEqual(frame["timestamp_ms"], 1000)
         self.assertEqual(frame["session_id"], "SESSION-NATIVE")
+
+    def test_raw_stop_freezes_summary_and_uses_cutoff_as_ack_timestamp(self):
+        summary={'cutoff_timestamp_ms':1200,'final_batch_id':1,'total_generated_batches':2,'dropped_batches':0,
+            'slot_counts':{'ppg':60,'imu':60,'gsr':24},'missing_samples':{'ppg':0,'imu':0,'gsr':0},
+            'dropped_batch_ranges':[],'loss_ranges_truncated':False,'raw_recording_enabled':True}
+        self.call('raw_config',summary=summary)
+        self.command();self.confirm_start()
+        stopped=self.command(now=1260,generation=2,action='STOP')
+        ack=stopped['out'][0]['payload']
+        self.assertEqual(ack['final_summary'],summary)
+        self.assertEqual(ack['timestamp_ms'],1200)
+        self.assertEqual(self.call('receive',1300,suffix='command',payload=self.last_command)['out'][0]['payload'],ack)
 
     def test_duplicate_start_does_not_reset_epoch(self):
         self.command()
