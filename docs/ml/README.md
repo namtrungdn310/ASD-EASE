@@ -2,6 +2,8 @@
 
 Thực hiện từng bước. Bảng này theo dõi công việc ML hiện tại, không thay bảng phase hoặc kế hoạch nhánh tích hợp.
 
+**Mốc mới nhất 02/12/2026:** theo yêu cầu dùng toàn bộ dữ liệu đang có, đã chạy notebook13 để fit bản cuối Extra Trees32feature/ngưỡng0,44 trên3.854cửa sổ WESAD+REAL+THCS. Export C++ khớp Python trên4.367vector,106test ML đạt; model chưa nạp ESP. Tổng notebook07–13 có139codecell. Xem [bản cuối và bước tích hợp](17-FINAL-ALL-DATA-REFIT.md). Không cần tổ chức đợt thu mới trước bước tích hợp; khi thu bổ sung tự chọn/nhập mã trong khung hiện có, không ép bắt đầu từ REAL_P04. Các bước1–5 dưới đây là lịch sử WESAD; D0–N8 là quy trình nhiều nguồn hiện tại.
+
 | Bước | Nội dung | Trạng thái | Kết quả |
 |---|---|---|---|
 | 1 | Chốt cấu trúc dữ liệu ML | Hoàn tất đặc tả | [Đầu vào, nhãn và cách lưu](01-ML-DATA-CONTRACT.md) |
@@ -9,6 +11,16 @@ Thực hiện từng bước. Bảng này theo dõi công việc ML hiện tại
 | 3 | Bộ đọc/chuẩn hóa và kiểm tra dataset | Hoàn tất chuyển đổi; HR chưa được chấp nhận cuối cùng | [15 người đã xuất, HR thử nghiệm và giới hạn](03-WESAD-PREPARATION.md) |
 | 4 | Đối chiếu HR & phương pháp công bố | Đã xong 4A đối chiếu ECG và 4B đối chiếu MSPTD công bố | [Đối chiếu ECG](04-HR-ECG-REVIEW.md), [Benchmark phương pháp công bố](05-PPG-BENCHMARK.md) |
 | 5 | Chốt Feature & Huấn luyện baseline | Hoàn tất huấn luyện LOSO 15 đối tượng | [Tập 36 đặc trưng & Báo cáo baseline (Tuned LR Acc 90.69%, Stress F1 84.66%, 14.285 PPS)](06-BASELINE-MODELS.md) |
+| D0 | Tiếp nhận dữ liệu thiết bị nhiều người | Đã kiểm kê 15 mã người, 49 lượt | [Nguồn, nhãn và giới hạn](08-DEVICE-DATA-INTAKE.md) |
+| B0 | Tái tạo riêng và chụp bản đối chứng | Đã tạo 715 cửa sổ; chưa train/đo lại phần cứng | [Bộ đồng bộ, lệnh kiểm và bản đối chứng](09-DEVICE-DATA-REBUILD.md) |
+| D1 | Bổ sung ghi chú thực nghiệm | Đã xác nhận 12 người THCS, sửa 011 sang stress nhẹ, tách bộ REAL cũ và tái tạo riêng | [Phạm vi đợt, giới tính và chỉnh nhãn](10-FIELD-ANNOTATIONS.md) |
+| F3 | Bước 3 quy trình ML mới: đồng nhất đặc trưng Python–ESP | Đã khóa/kiểm công thức production; CSV cũ chưa được coi là gộp train trực tiếp được | [Công thức, parity C++/Python và giới hạn](11-FEATURE-PIPELINE-PARITY.md) |
+| F3P | Chuẩn bị feature ứng viên chung trước khi chia tập | Đã tạo 3.854 cửa sổ/32 feature; giữ 14 đoạn ngắn, chưa train hoặc xác nhận chuyển miền GSR | [Dữ liệu, công thức và bước tiếp theo](12-SHARED-FEATURE-DATASET.md) |
+| S4 | Chia train/validation/test theo người và phiên | Đã chia 2.441/740/673; kiểm 0 trùng người/phiên/raw giữa tập, giữ THCS12 ở test | [Giao thức, tỷ lệ và giới hạn đánh giá](13-GROUPED-TRAIN-VAL-TEST.md) |
+| N5 | Notebook07–10: train/validation/test khóa và hiệu năng | Đã chạy44cell,82test đạt; ứng viên ExtraTrees chưa được chấp nhận thay model ESP | [Kết quả từng nguồn, notebook và quyết định](14-SHARED-MODEL-NOTEBOOKS.md) |
+| N6 | Notebook11: chẩn đoán chuyển miền | Đã chạy9cell, replay96.146 dòng khớp; thấy lệch bối cảnh baseline/độ phủ HR, chuẩn bị A/B/C và chọn ngưỡng v2; chưa thay model | [Bằng chứng, giới hạn và đợt thu mới](15-DEVICE-TRANSFER-DIAGNOSIS.md) |
+| N7 | Notebook12: ablation A32/B29/C22 | Đã chạy80cell,48cấu hình/24finalist,98test đạt; giữ A32+Extra Trees làm ứng viên phát triển, chưa có kiểm chứng độc lập mới | [Kết quả, giới hạn và bước tiếp theo](16-DEVELOPMENT-FEATURE-ABLATION.md) |
+| N8 | Notebook13: fit bản cuối bằng toàn bộ dữ liệu hiện có | Đã fit3.854cửa sổ/32feature, export C++ và kiểm4.367vector;106test đạt, chưa nạp ESP | [Model cuối, phạm vi đánh giá và điểm nối](17-FINAL-ALL-DATA-REFIT.md) |
 
 **Dataset làm việc hiện tại: WESAD**, theo quyết định ngày 2026-11-16. Bắt đầu với stress/không stress, dùng tín hiệu cổ tay. Xem [nguồn, cách tải và đối chiếu thiết bị](../../ai/data/external/wesad/README.md). Không gán các mức nhẹ/vừa/nặng vì WESAD không cung cấp nhãn đó.
 

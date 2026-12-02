@@ -1,0 +1,39 @@
+{
+  "feature_version": "shared-stress-1hz-v1",
+  "preprocessing_version": "completed-second-median-causal-gsr5-v1",
+  "purpose": "Offline candidate; not an input contract for the existing 36-feature firmware model",
+  "observation_bin_ms": 1000,
+  "window_ms": 60000,
+  "step_ms": 10000,
+  "tail_policy": "Keep one timestamp-aligned tail and all short segments, flag them; never cross source/person/session/batch/protocol condition",
+  "aggregation": "Median finite values in completed [end-1000,end) bins; HR estimates explicitly available_at_end may be included at end; no interpolation",
+  "feature_names": [
+    "gsr_change_mean", "gsr_change_std", "gsr_change_min", "gsr_change_max",
+    "gsr_change_ptp", "gsr_change_slope", "gsr_change_median", "gsr_change_q25",
+    "gsr_change_q75", "gsr_change_iqr", "gsr_change_energy",
+    "gsr_change_diff_mean", "gsr_change_diff_max", "gsr_change_observed_ratio",
+    "acc_norm_mean", "acc_norm_std", "acc_norm_min", "acc_norm_max",
+    "acc_norm_ptp", "acc_norm_energy", "acc_x_std", "acc_y_std", "acc_z_std",
+    "hr_observed_bins", "hr_observed_ratio", "hr_mean", "hr_std", "hr_min",
+    "hr_max", "hr_ptp", "hr_slope", "hr_diff_mean"
+  ],
+  "definitions": {
+    "gsr_change": "abs(log(observation / baseline)); baseline=median first five positive observed second bins, frozen thereafter; reset after >30000ms without a valid GSR bin or a new subject/device/session; no labels used",
+    "gsr_adc_bounds": "ADC <=0 or >=4095 is unavailable, count remains in provenance; physical EDA <=0 is unavailable",
+    "gsr_transfer": "Dimensionless proxy only; polarity discarded. ADC12, analog gain, sensor site and microsiemens are not physically calibrated to one another",
+    "acc_norm": "sqrt(ax^2+ay^2+az^2) of same-second axis medians, m/s^2, includes gravity; any absent axis makes norm absent",
+    "std": "Population standard deviation, ddof=0; one observation gives zero; zero observations gives missing",
+    "energy": "Mean squared observed values, NOT raw waveform spectral energy",
+    "slope": "Ordinary least squares of observed values against actual bin-end seconds; requires two observations",
+    "diff": "Absolute first differences only between two valid adjacent second bins; never bridges a gap",
+    "quantiles": "NumPy linear quantiles; IQR=q75-q25",
+    "observed_ratio": "Finite channel bins / expected bins for the declared interval; availability, NOT confidence or accuracy",
+    "hr": "Existing DEVICE HR snapshots or WESAD causal MSPTD gated BVP estimate, bpm; no ECG input, no 75bpm filling, no extra HR range filtering",
+    "hr_label_boundary": "WESAD bins whose previous 10s HR support crosses a protocol condition boundary have HR unavailable; original HR observation is retained",
+    "missing": "CSV empty / JSON null. No mean fill, forward fill, scaler or learned imputer in this stage"
+  },
+  "model_input_exclusions": ["source", "cohort", "subject_id", "recording_id", "segment_id", "window_id", "label", "window_start_ms", "window_end_ms", "ECG", "prediction_errors", "reported_sex", "reported_diagnosis", "participant_name", "context"],
+  "status": "CANDIDATE_NOT_TRAINED",
+  "physiological_transfer_validated": false,
+  "deployment_ready": false
+}

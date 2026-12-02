@@ -1,2 +1,12 @@
 # Keep CI shell scripts executable by Bash on Windows and Linux checkouts.
 .github/scripts/*.sh text eol=lf
+ai/edge_firmware/include/model_generated_shared_v1.h text eol=lf
+# Exact historical bytes are evidence for the frozen scientific audit.
+ai/reference/firmware-before-hardening-20261203/*.h -text
+# Scientific recipes/notebook hashes must survive Windows/Linux checkouts.
+ai/contracts/*.json -text
+ai/notebooks/*.ipynb -text
+ai/src/models/*.py -text
+ai/src/feature_extraction/*.py -text
+ai/edge_firmware/include/processing/*.h -text
+ai/models/production/*.json -text
