@@ -2,6 +2,7 @@
 import hashlib
 import json
 import uuid
+import time
 from datetime import datetime, timezone
 from sqlalchemy import select, func
 from fastapi import HTTPException
@@ -20,7 +21,8 @@ def observe_capture(db, snapshot, telemetry):
                                               CaptureRun.state == "OPEN")).all()
     life=getattr(getattr(telemetry,'inference',None),'lifecycle',None)
     operation=read_record(db,'measurement_operation',snapshot.device_id,{}) if life and life.version==3 else {}
-    if (operation.get('status')=='PENDING' and operation.get('reset_kind')=='NEW_SUBJECT' and
+    if (operation.get('status')=='PENDING' and operation.get('expires_at_epoch',0)>time.time() and
+        operation.get('reset_kind')=='NEW_SUBJECT' and
         operation.get('boot_id')==snapshot.boot_id and life.measurement_id!=operation.get('previous_measurement_id')):
         for run in runs:run.state='READY'
         return  # History remains durable; bind a new capture only after the wearer's ACK transaction.

@@ -27,6 +27,7 @@ Bản nhị phân nghiên cứu vẫn có ngưỡng0,44. Ví dụ xác suất47%
 - Source model, recipe, dataset khóa và notebook không được huấn luyện lại trong đợt này. Audit kiểm lại tính toàn vẹn/parity, không đưa ra accuracy mới.
 - Backend/FE đọc cả lifecycle cũ và3. Chính sách hai inference/định danh lần đo đầy đủ cần firmware mới; không suy v3 từ tên bản cũ.
 - AI_RESET1.0 giữ cho cùng người;1.1 bổ sung đổi người và ACK measurement. START/STOP và raw giữ contract1.0. DB vẫn schema5; boundary mới lưu OperationalRecord, không đổi bảng phá dữ liệu cũ.
+- Intent đổi người có thời hạn lưu bền; lỗi gửi/hết hạn không giữ capture vô hạn sau restart. Chưa ACK không gán dữ liệu chuyển tiếp cho người mới; snapshot gốc vẫn trong history.
 - Hợp đồng chi tiết: [MEASUREMENT_LIFECYCLE_V3.md](contracts/MEASUREMENT_LIFECYCLE_V3.md).
 
 ## Chạy trên máy Trung hoặc Tân

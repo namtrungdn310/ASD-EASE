@@ -57,3 +57,9 @@ Không gửi Telegram thật trong kiểm tự động. Không đo cổ tay khi 
 
 - Vòng cuối đạt **210 backend +163 AI +126 frontend +3 launcher**, build sáu profile,24/24 nhóm kiểm tự động. [Bằng chứng đã lược dữ liệu local](verification/lifecycle-release-20261203.json) chứa phiên bản, hash model/source và các giới hạn.
 - Backend/broker local đã healthy sau cập nhật; API8002 trả health OK, HTTP raw bind đúng IP LAN:8003. Giữ volume và bản backup trước cập nhật. Không có board online để kiểm nguồn DEVICE mới.
+
+## Lỗi partial failure tìm thấy ở vòng rà cuối
+
+- Intent đổi người từng chỉ giữ deadline monotonic trong bộ nhớ. Nếu mất ACK rồi restart hoặc không poll API, bản PENDING trong DB có thể giữ capture quá hạn.
+- Đã thêm expiry epoch bền, ghi trạng thái DISPATCH_FAILED/TIMED_OUT và kiểm command ID trước cập nhật. Capture hết chờ khi intent hết hạn, vẫn giữ snapshot lịch sử; chưa ACK thì không tự gán sang người mới.
+- Ba bài hồi quy mới kiểm mất ACK/restart không poll, lỗi dispatch và timeout lưu bền. Backend toàn bộ đạt213 bài sau bản sửa này; tiếp tục kiểm tích hợp/CI commit mới.

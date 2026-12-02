@@ -1,5 +1,6 @@
 import json
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -10,6 +11,7 @@ from app.main import app
 from app.schemas.ingestion import InboundTelemetry
 from app.schemas.control import AiResetAck
 from app.services.operational_store import read_record
+from app.services.operational_store import write_record
 from app.services.telemetry_service import persist_telemetry
 from conftest import OP_HEADERS, start_recording
 from test_lifecycle_v3 import frame
@@ -66,6 +68,45 @@ def test_initial_intervals_are_atomic_idempotent_and_exclude_cross_label_windows
     summary=client.get('/api/v1/dataset/captures/summary',headers=OP_HEADERS).json()
     assert summary['previous_batch']['label'] is None
     assert response.json()['window_count']==3
+
+
+def test_expired_wearer_intent_never_blocks_capture_after_restart_without_an_api_poll(client,monkeypatch):
+    now=time.time()
+    monkeypatch.setattr('app.services.capture_runs.time.time',lambda:now)
+    with SessionLocal() as db:
+        first=InboundTelemetry.model_validate(frame()|{'device_id':'ESP-001'}).telemetry()
+        persist_telemetry(db,first,boot_id='BOOT-UNIT',connection_id='CONN-UNIT')
+        write_record(db,'measurement_operation','ESP-001',{'status':'PENDING','reset_kind':'NEW_SUBJECT',
+            'boot_id':'BOOT-UNIT','previous_measurement_id':'1','expires_at_epoch':now+30})
+        db.commit()
+        next_frame=InboundTelemetry.model_validate(frame(71000,state='WAITING',measurement='2')|{'device_id':'ESP-001'}).telemetry()
+        persist_telemetry(db,next_frame,boot_id='BOOT-UNIT',connection_id='CONN-UNIT')
+        assert db.query(CaptureRun).filter(CaptureRun.state=='OPEN').count()==0
+        monkeypatch.setattr('app.services.capture_runs.time.time',lambda:now+31)
+        last=InboundTelemetry.model_validate(frame(72000,state='WAITING',measurement='2')|{'device_id':'ESP-001'}).telemetry()
+        persist_telemetry(db,last,boot_id='BOOT-UNIT',connection_id='CONN-UNIT')
+        run=db.query(CaptureRun).filter(CaptureRun.state=='OPEN').one()
+        assert json.loads(run.metadata_json)['wearer_subject_id'] is None
+        assert not read_record(db,'wearer_binding','ESP-001',{})
+
+
+@pytest.mark.parametrize('terminal',['DISPATCH_FAILED','TIMED_OUT'])
+def test_failed_wearer_intent_has_a_durable_terminal_status(client,monkeypatch,terminal):
+    runtime=app.state.mqtt
+    synchronize_device(runtime)
+    monkeypatch.setattr(runtime,'publish',lambda *args:terminal!='DISPATCH_FAILED')
+    with SessionLocal() as db:
+        p=InboundTelemetry.model_validate(frame()|{'device_id':'ESP-001'}).telemetry()
+        persist_telemetry(db,p,boot_id='BOOT-UNIT',connection_id='CONN-UNIT')
+    identity=app.state.registry.identity('ESP-001','DEVICE')
+    runtime.request_ai_reset(identity,'NEW_SUBJECT','PERSON-B')
+    operation=runtime.ai_resets['ESP-001']
+    if terminal=='TIMED_OUT':
+        operation['_deadline']=0
+        assert runtime.ai_reset_status('ESP-001',operation['command_id'])['status']==terminal
+    with SessionLocal() as db:
+        assert read_record(db,'measurement_operation','ESP-001')['status']==terminal
+        assert not read_record(db,'wearer_binding','ESP-001',{})
 
 
 def test_invalid_initial_intervals_roll_back_initial_label(client):

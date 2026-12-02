@@ -209,13 +209,17 @@ class MQTTRuntime:
         if reset_kind=='NEW_SUBJECT':
             if not subject_id:raise HTTPException(422,'SUBJECT_ID_REQUIRED')
             payload.update(control_version='1.1',reset_kind=reset_kind)
-        operation={**payload,'subject_id':subject_id,'status':'PENDING','_deadline':live.synced_at+30}
+        operation={**payload,'subject_id':subject_id,'status':'PENDING','_deadline':live.synced_at+30,
+                   'expires_at_epoch':time.time()+max(0,live.synced_at+30-time.monotonic())}
         if payload['control_version']=='1.1':
             from app.services.measurement_operations import prepare_reset
             prepare_reset(self.session_factory,identity.device_id,operation)
         self.ai_resets[identity.device_id]=operation
         if not self.publish(identity, "ai/reset", payload):
             operation['status']='DISPATCH_FAILED'
+            if payload['control_version']=='1.1':
+                from app.services.measurement_operations import finish_failed_reset
+                finish_failed_reset(self.session_factory,identity.device_id,operation)
             return False
         self.counters["ai_reset_dispatched"] += 1
         return self.ai_reset_status(identity.device_id,payload['command_id'])
@@ -227,6 +231,9 @@ class MQTTRuntime:
             raise HTTPException(404,'AI_RESET_NOT_FOUND')
         if pending['status']=='PENDING' and time.monotonic()>=pending['_deadline']:
             pending['status']='TIMED_OUT'
+            if pending['control_version']=='1.1':
+                from app.services.measurement_operations import finish_failed_reset
+                finish_failed_reset(self.session_factory,device_id,pending)
         return {k:pending[k] for k in ('device_id','command_id','status','measurement_id') if k in pending}
 
     @reset_serialized

@@ -9,14 +9,23 @@ import json
 
 def prepare_reset(session_factory, device_id, operation):
     with session_factory() as db:
-        latest=db.scalar(select(TelemetryHistory).where(TelemetryHistory.device_id==device_id)
-                         .order_by(TelemetryHistory.id.desc()).limit(1))
-        life=(json.loads(latest.payload_json).get('inference') or {}).get('lifecycle') if latest else None
-        if not life or life.get('version')!=3 or latest.boot_id!=operation['boot_id']:
-            raise HTTPException(409,'MEASUREMENT_PROTOCOL_REQUIRED')
-        operation['previous_measurement_id']=life['measurement_id']
         with write_transaction(db):
+            latest=db.scalar(select(TelemetryHistory).where(TelemetryHistory.device_id==device_id)
+                             .order_by(TelemetryHistory.id.desc()).limit(1))
+            life=(json.loads(latest.payload_json).get('inference') or {}).get('lifecycle') if latest else None
+            if not life or life.get('version')!=3 or latest.boot_id!=operation['boot_id']:
+                raise HTTPException(409,'MEASUREMENT_PROTOCOL_REQUIRED')
+            operation['previous_measurement_id']=life['measurement_id']
             write_record(db,'measurement_operation',device_id,operation)
+
+
+def finish_failed_reset(session_factory, device_id, operation):
+    """Close only this intent; a late timeout must not replace a newer operation."""
+    with session_factory() as db:
+        with write_transaction(db):
+            stored=read_record(db,'measurement_operation',device_id,{})
+            if stored.get('command_id')==operation['command_id'] and stored.get('status')=='PENDING':
+                write_record(db,'measurement_operation',device_id,{**stored,'status':operation['status']})
 
 
 def apply_reset(session_factory, device_id, operation, measurement_id):
