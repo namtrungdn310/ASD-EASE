@@ -2,7 +2,7 @@
 
 Ngày 03/12/2026. Nhánh `feature/system-hardening`; gốc `843f743` trên dev. Xem [nhật ký và bằng chứng](SYSTEM_HARDENING_EXECUTION.md), [kế hoạch đã duyệt](SYSTEM_HARDENING_PLAN.md).
 
-PR nháp: [#25](https://github.com/namtrungdn310/ASD-EASE/pull/25), base `dev`. Đã push các nhóm commit; chưa merge. GitHub Actions chưa trả check ở lúc cập nhật này; không dùng kết quả local thay CI remote.
+PR nháp: [#25](https://github.com/namtrungdn310/ASD-EASE/pull/25), base `dev`. Đã push các nhóm commit; chưa merge. GitHub Actions chưa trả check ở lúc cập nhật này; không dùng kết quả local thay CI remote. Lúc02:00 ngày03/12/2026 (giờ Việt Nam), [trang trạng thái GitHub](https://www.githubstatus.com/incidents/121bhnw0ptrb) báo sự cố Actions/Webhooks, Actions `major_outage`, một số workflow bị trì hoãn. API repo xác nhận Actions enabled và workflow CI active; PR chưa có run/check. Sự cố dịch vụ là giới hạn bên ngoài; chưa có log CI để kết luận build remote đạt hay lỗi.
 
 ## Bản đang dùng
 
@@ -31,7 +31,7 @@ Hồ sơ nghiên cứu và header tham chiếu giữ nguyên byte qua Git, trán
 
 - Backend **192**, AI **163**, frontend **115** kiểm thử đạt; build FE đạt.
 - Build 6 profile firmware đạt. Bản sao nguồn sạch không credential/raw local cũng đạt BE/AI/FE, build 3 profile và native protocol/quality/shared runtime.
-- Bản clone Git thật tại source `70eba63`:618 file, không khác nội dung source đã kiểm; notebook07–14 giữ nguyên byte, không có credential/raw/model joblib local. Manifest/log ở `backend/storage/local/release-audit/`.
+- Bản clone Git thật tại source `70eba63`:618 file, không khác nội dung source đã kiểm; notebook07–14 giữ nguyên byte, không có credential/raw/model joblib local. BE192/AI163/FE115 và build web chạy lại trên clone đạt. Manifest/log ở `backend/storage/local/release-audit/`.
 - MQTT qua Mosquitto thật đạt với simulator Python và lõi firmware C++; thử restart broker/backend, ACK phiên, quyền topic và sáu trục IMU. Đây là dữ liệu SYNTHETIC trong môi trường kiểm riêng.
 - ESP thật đã nhận dữ liệu DEVICE và ACK reset `APPLIED`; lượt cổ tay có HR. Chưa có mốc nhịp tham chiếu đồng thời để đánh giá sai số.
 - Sau rebuild backend cuối:73 gói/75,67s, GSR/IMU đủ73; gap lớn nhất1,172s; không lỗi Serial, reset `APPLIED`. Kiểm trên bàn, HR trống là đúng.
