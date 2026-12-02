@@ -84,3 +84,4 @@ Artifact final đã fit cả test lịch sử theo quyết định trước đâ
 - Soak ESP dừng ngay khi đã biết không đạt gap5s; `device-endurance.json` ghi FAIL, `minimum_duration_reached=false`, mốc gap18:07:20,816UTC. Raw WS checker cũ chạy lâu đã dừng, không lấy lượt đó làm PASS2h.
 - 23 script offline trong CI chạy đạt; native header/protocol/quality/parity cũng đạt. Build6 env và bản sao sạch đã có log riêng, không giả là GitHub Actions remote.
 - Chưa đủ bằng chứng K5: soak ESP2h, browser paint/visual, fault bus thực, Telegram thật và CI commit cuối. Xem [bàn giao](SYSTEM_HARDENING_HANDOFF.md).
+- Đã push nhánh `feature/system-hardening`, mở PR nháp[#25](https://github.com/namtrungdn310/ASD-EASE/pull/25) vào dev, chưa merge. Source clone Git `70eba63` có618 file, không khác nội dung đã kiểm; notebook07–14 giữ byte. GitHub Actions chưa có check ở lúc cập nhật; đang theo dõi riêng, không gán PASS.
