@@ -1,5 +1,9 @@
 # Đặc tả API và dữ liệu thiết bị
 
+**Hiện hành — 03/12/2026:** firmware `0.5.0-shared32-rr`, schema1.3, model `shared_stress_all15_wesad_refit_v1`; thông tin mới nhất nằm ở mục **Bổ sung hardening** cuối tài liệu. Các ghi chú “hiện tại/đang chạy” phiên bản0.3.x bên dưới là lịch sử thử nghiệm, không phải cấu hình phát hành này. Model dùng cửa sổ60s, bước10s; telemetry khoảng1Hz. Driver PPG chip200Hz/avg4 → FIFO50Hz, IMU50Hz, GSR20Hz. Trên ESP đã quan sát khoảng50,10/50,10/20,03Hz trong một lượt ngắn; không dùng số đó để khẳng định mọi điều kiện đều đạt.
+
+**Cập nhật 02/12/2026 — báo cáo AI:** API lịch sử, SQLite v2, scope thiết bị/phiên/boot và phân biệt giờ nhận với thời gian thiết bị được mô tả tại [Nhóm 1 — dữ liệu báo cáo](AI_REPORT_DATA_INTEGRITY.md). Không thay telemetry wire/schema firmware trong thay đổi này; lịch sử thiếu không được dựng số đo/lý do thay thế.
+
 **Cập nhật2026-11-09:** telemetry1.2 bổ sung điểm chất lượng kỹ thuật riêng cho HR/GSR/gia tốc/tốc độ xoay.
 Firmware0.3.27 giữ bộ HR0.3.26; điểm không phải phần trăm độ chính xác và không thay thuật toán HR.
 Đọc [công thức, cấu trúc và giới hạn](contracts/MEASUREMENT_QUALITY_V1_2.md).
@@ -117,4 +121,19 @@ Bảng nêu đơn vị/giới hạn cần đạt. Sample=int|float|None hiện c
 | WS | /api/v1/ws/live | Phát telemetry được chấp nhận |
 
 Khi triển khai, cập nhật đặc tả, Pydantic, TypeScript, C++ và simulator liên quan. Không tự sửa payload 1.0 để nhét thêm trường hoặc phá khả năng phát lại dữ liệu cũ.
+
+## Bổ sung hardening — 03/12/2026
+
+- Schema1.3 giữ metadata inference cũ, nhận thêm `lifecycle` tùy chọn, version1: `window_seconds`0..60, `next_inference_ms`0..60000, `observed_at_boot_ms`, `window_end_boot_ms`, `tier`NONE/MODERATE/HIGH. Đây là đồng hồ boot; không nhầm với timestamp theo phiên. Shared32 dùng `shared-stress-1hz-v1` + `shared-model-v1`. Sequence0 chỉ cho warm-up có lifecycle và xác suất null. Payload1.0–1.2 vẫn đọc được.
+- WebSocket nhận `?device_id=…`; lọc trước queue latest-only để thiết bị khác không thay gói của thiết bị đang xem. Không có query giữ khả năng tương thích cũ. Cookie/quyền vẫn bắt buộc.
+- Reset: POST `/api/v1/devices/{id}/ai-reset` trả command_id/PENDING; GET cùng đường dẫn thêm `/{command_id}` để xem PENDING/APPLIED/TIMED_OUT. Firmware nhận AI_RESET trên topic `ai/reset`, kiểm boot/connection/request/lease; chỉ phát AI_RESET_ACK/APPLIED trên topic `ack` sau khi sensing đã reset. PUBACK hoặc HTTP200 không thay ACK này. Mất trạng thái qua backend restart có thể trả404; không suy thành APPLIED.
+- GET `/api/v1/health/ready` có quyền operator, tách HTTP/DB/broker/sync/fresh-device. Web có thể mở khi ESP chưa online.
+- Capture không đóng vì HR mất tiếp xúc. `Bỏ qua` giữ PENDING_REVIEW; người dùng có thể gọi lại để xem/gán nhãn. Chỉ gán nhãn khi lượt đã đóng, không gán ngầm cho OPEN.
+- GET/POST `/api/v1/dataset/captures/{id}/annotations` đọc/thêm revision. POST cần `expected_revision`, subject_id, source, reason và intervals[start_ms,end_ms) không chồng lấn. Cửa sổ train không được bắc qua khoảng nhãn. Dữ liệu số đo không bị sửa theo nhãn.
+- Export có annotation dùng `asd-labeled-snapshots-v2`, lưu lịch sử trong `metadata.annotation_revisions` và hash JCS toàn bản ghi. Nhãn/context cấp đầu giữ thông tin ban đầu; với v2 phải đọc revision mới nhất, không dùng nhãn cấp đầu gán cho mọi window. Import v1 cũ còn được hỗ trợ. Export/import không tự huấn luyện hoặc deploy model.
+- Công cụ `scripts/capture_exchange.py` ghi tuần tự từng trang; giữ `.partial` nếu lỗi. Endpoint `/dataset/captures/imported?after_key=…` phân trang bản nhập. Các gói snapshot khoảng1Hz khác mẫu cảm biến50/50/20Hz và khác raw waveform.
+- MigrationDB5 thêm index báo cáo/sequence. Xóa báo cáo chỉ xóa view/sự kiện, giữ telemetry history dùng cho capture. Không tự xóa dữ liệu người thật hoặc thay durability để tăng tốc.
+- GET `/api/v1/sessions` nhận `device_id`, `limit` mặc định100/tối đa500 và `offset`; ưu tiên phiên đang hoạt động. Start/Stop dùng worker sở hữu Session riêng.
+- Raw1.0 kiểm rate nguyên1..1000Hz; PPG18bit; IMU gia tốc g±2, xoay±250°/s theo profile hiện có; ADC12bit. Không ép chuỗi/bool thành số; null giữ vị trí theo cặp/6 trục. Lưu bền/JCS/chống trùng thuộc runtime hiện tại; mô tả raw “chưa lưu bền” bên trên là mốc lịch sử.
+- Label response mới ghi `storage=backend_history`, `sample_kind=telemetry_snapshot`; không trả tên CSV/JSONL như thể đã tạo file. Summary hiển thị người/nhãn theo revision mới nhất; nhãn trộn khoảng trả null thay vì dùng nhãn ban đầu.
 
