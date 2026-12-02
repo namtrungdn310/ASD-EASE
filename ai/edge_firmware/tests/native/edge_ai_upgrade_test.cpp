@@ -3,6 +3,13 @@
 #include <cstring>
 #include <iostream>
 
+// Các xác suất hồi quy bên dưới thuộc model WESAD gốc.
+// Model hybrid mặc định được kiểm riêng trong hybrid_inference_test.cpp.
+#ifndef ASD_ENABLE_DEVICE_HYBRID
+#define ASD_ENABLE_DEVICE_HYBRID 0
+#endif
+static_assert(ASD_ENABLE_DEVICE_HYBRID == 0, "Use hybrid_inference_test for the hybrid model");
+
 #include "processing/edge_ai_inference.h"
 #include "processing/hr_stability.h"
 #include "processing/impact_detector.h"

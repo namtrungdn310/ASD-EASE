@@ -120,6 +120,8 @@ jobs:
       - run: pio run -d ai/edge_firmware -e esp32s3_supermini -e esp32s3_network_check -e esp32s3_serial_check -e esp32s3_hr_tracker
       - name: Validate shared and compatibility headers
         run: python .github/scripts/check-firmware-headers.py
+      - name: Validate WESAD fallback, Kalman, default hybrid and C++ export parity
+        run: python scripts/check_edge_ai_integration.py
       - name: Validate PPG FIFO reader with delayed batches and I2C failures
         run: |
           python scripts/check_ppg_acquisition.py
