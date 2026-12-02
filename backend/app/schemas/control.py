@@ -13,7 +13,7 @@ class WireModel(BaseModel):
 
 
 class AiResetAck(WireModel):
-    control_version: Literal['1.0']
+    control_version: Literal['1.0', '1.1']
     message_type: Literal['AI_RESET_ACK']
     device_id: Identifier
     data_origin: Literal['DEVICE','SYNTHETIC']
@@ -22,6 +22,17 @@ class AiResetAck(WireModel):
     request_id: Identifier
     command_id: Identifier
     result: Literal['APPLIED']
+    reset_kind: Literal['SAME_SUBJECT','NEW_SUBJECT'] | None = None
+    measurement_id: Identifier | None = None
+
+    @model_validator(mode='after')
+    def reset_version(self):
+        if self.control_version=='1.1':
+            if self.reset_kind is None or self.measurement_id is None:
+                raise ValueError('Reset 1.1 requires kind and applied measurement')
+        elif self.reset_kind is not None or self.measurement_id is not None:
+            raise ValueError('Reset 1.0 does not carry measurement identity')
+        return self
 
 
 class AcquisitionProfile(WireModel):

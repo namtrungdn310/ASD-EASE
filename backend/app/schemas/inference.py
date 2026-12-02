@@ -1,7 +1,7 @@
 """Metadata suy luận 1.3: đồng hồ boot độc lập với epoch phiên thu."""
 from typing import Annotated, Literal
 from pydantic import Field, StrictFloat, StrictInt, model_validator
-from app.schemas.control import WireModel, Counter
+from app.schemas.control import WireModel, Counter, Identifier
 Unit = Annotated[StrictInt | StrictFloat, Field(ge=0,le=1)]
 
 class AiLifecycle(WireModel):
@@ -18,22 +18,52 @@ class AiLifecycle(WireModel):
             raise ValueError('INFERENCE_WINDOW_IN_FUTURE')
         return self
 
+class AiLifecycleV2(AiLifecycle):
+    version: Literal[2]
+    grace_remaining_ms: Annotated[StrictInt, Field(ge=0, le=5200)]
+
+class AiLifecycleV3(AiLifecycleV2):
+    version: Literal[3]
+    measurement_id: Identifier
+    measurement_state: Literal['WAITING','WARMING','READY','GRACE','WAITING_HR']
+    reset_reason: Literal['BOOT','OPERATOR','WEAR_LOST','HR_EXPIRED','NEW_SUBJECT','SESSION_CHANGED']
+    window_start_boot_ms: Counter
+    hr_measured_at_boot_ms: Counter | None
+    probability_ppm: Annotated[StrictInt, Field(ge=0, le=1000000)] | None
+    model_class: Annotated[StrictInt, Field(ge=0, le=1)] | None
+
+    @model_validator(mode='after')
+    def measurement_timeline(self):
+        if self.window_start_boot_ms != max(0,self.window_end_boot_ms-60000):
+            raise ValueError('INFERENCE_WINDOW_START_MISMATCH')
+        if self.hr_measured_at_boot_ms is not None and self.hr_measured_at_boot_ms>self.observed_at_boot_ms:
+            raise ValueError('HR_MEASUREMENT_IN_FUTURE')
+        if (self.measurement_state=='GRACE') != (self.grace_remaining_ms>0):
+            raise ValueError('MEASUREMENT_GRACE_MISMATCH')
+        if self.measurement_state=='WAITING' and (self.window_seconds or self.next_inference_ms):
+            raise ValueError('WAITING_WITH_ACTIVE_WINDOW')
+        return self
+
 class InferenceMetadata(WireModel):
     sequence: Counter
     evaluated_at_boot_ms: Counter
     nominal_window_ms: Literal[60000]
     feature_version: Literal['edge-features-v1','shared-stress-1hz-v1']
-    policy_version: Literal['edge-policy-v1','shared-model-v1']
+    policy_version: Literal['edge-policy-v1','shared-model-v1','shared-alert-v2']
     raw_probability: Unit | None
     calibrated_probability: Unit | None
     reason_code: Literal['NONE','INSUFFICIENT_HR','REPEATED_IMPACT','QUIET_HAND_GUARD','MULTISENSOR_EVIDENCE','PARTIAL_EVIDENCE']
-    lifecycle: AiLifecycle | None = None
+    lifecycle: Annotated[AiLifecycle | AiLifecycleV2 | AiLifecycleV3, Field(discriminator='version')] | None = None
 
     @model_validator(mode='after')
     def version_pair(self):
-        expected={'edge-features-v1':'edge-policy-v1','shared-stress-1hz-v1':'shared-model-v1'}
-        if expected[self.feature_version]!=self.policy_version:
+        expected={'edge-features-v1':{'edge-policy-v1'},'shared-stress-1hz-v1':{'shared-model-v1','shared-alert-v2'}}
+        if self.policy_version not in expected[self.feature_version]:
             raise ValueError('INFERENCE_VERSION_PAIR_MISMATCH')
         if self.lifecycle and self.evaluated_at_boot_ms>self.lifecycle.observed_at_boot_ms:
             raise ValueError('INFERENCE_EVALUATION_IN_FUTURE')
+        if self.lifecycle and self.lifecycle.window_end_boot_ms>self.evaluated_at_boot_ms:
+            raise ValueError('INFERENCE_WINDOW_AFTER_EVALUATION')
+        if (self.policy_version=='shared-alert-v2') != isinstance(self.lifecycle,AiLifecycleV3):
+            raise ValueError('INFERENCE_LIFECYCLE_POLICY_MISMATCH')
         return self

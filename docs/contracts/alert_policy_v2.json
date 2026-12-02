@@ -1,0 +1,19 @@
+{
+  "policy_version": "shared-alert-v2",
+  "probability_scale": 1000000,
+  "canonical_rounding": "floor(p * 1000000 + 0.5)",
+  "input_window_ms": 60000,
+  "inference_stride_ms": 10000,
+  "high_confirmation_results": 2,
+  "cases": [
+    ["NONE",0.649999,"NONE"], ["NONE",0.65,"NONE"], ["NONE",0.650001,"NONE"],
+    ["NONE",0.799999,"NONE"], ["NONE",0.8,"MODERATE"], ["NONE",0.850001,"MODERATE"],
+    ["NONE",0.899999,"MODERATE"], ["NONE",0.9,"HIGH"], ["NONE",1,"HIGH"],
+    ["MODERATE",0,"NONE"], ["MODERATE",0.649999,"NONE"], ["MODERATE",0.65,"NONE"],
+    ["MODERATE",0.650001,"MODERATE"], ["MODERATE",0.799999,"MODERATE"],
+    ["MODERATE",0.85,"MODERATE"], ["MODERATE",0.899999,"MODERATE"], ["MODERATE",0.9,"HIGH"],
+    ["HIGH",0.649999,"NONE"], ["HIGH",0.65,"NONE"], ["HIGH",0.650001,"MODERATE"],
+    ["HIGH",0.8,"MODERATE"], ["HIGH",0.85,"MODERATE"], ["HIGH",0.850001,"HIGH"],
+    ["HIGH",0.899999,"HIGH"], ["HIGH",0.9,"HIGH"], ["HIGH",1,"HIGH"]
+  ]
+}

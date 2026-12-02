@@ -257,7 +257,8 @@ def test_report_inference_counts_do_not_count_repeated_sequences(client):
     assert response['items'][0]['record_count']==5
 
 
-def test_shared_report_history_matches_completed_model_window_not_latest_packet(client):
+@pytest.mark.parametrize('lifecycle_version',[1,2])
+def test_shared_report_history_matches_completed_model_window_not_latest_packet(client,lifecycle_version):
     from app.services.telemetry_service import persist_telemetry
     from test_telemetry import payload
     quality={'method':'engineering-v2','window_ms':8000,
@@ -272,8 +273,9 @@ def test_shared_report_history_matches_completed_model_window_not_latest_packet(
                 frame['inference']={'sequence':2,'evaluated_at_boot_ms':80000,'nominal_window_ms':60000,
                     'feature_version':'shared-stress-1hz-v1','policy_version':'shared-model-v1',
                     'raw_probability':.8,'calibrated_probability':None,'reason_code':'NONE',
-                    'lifecycle':{'version':1,'window_seconds':60,'next_inference_ms':(80-second)*1000,
+                    'lifecycle':{'version':lifecycle_version,'window_seconds':60,'next_inference_ms':(80-second)*1000,
                         'observed_at_boot_ms':(second+10)*1000,'window_end_boot_ms':80000,'tier':'MODERATE'}}
+                if lifecycle_version==2:frame['inference']['lifecycle']['grace_remaining_ms']=0
             persist_telemetry(db,InboundTelemetry.model_validate(frame).telemetry(),commit=False,
                               boot_id='BOOT-SHARED',connection_id='CONNECTION-A')
         db.commit()

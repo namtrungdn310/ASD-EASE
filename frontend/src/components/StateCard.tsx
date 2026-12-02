@@ -55,7 +55,7 @@ export function StateCard({
             </span>
           )}
           {available && (countdown != null || graceCountdown != null) && (
-            <span className="analysis-countdown">
+            <span className="analysis-countdown" title={graceCountdown != null ? "Chờ tín hiệu trở lại" : "Lần cập nhật tiếp theo"}>
               ({countdown != null ? `${countdown}s` : ""}
               {countdown != null && graceCountdown != null ? " | " : ""}
               {graceCountdown != null ? `${graceCountdown}s` : ""})

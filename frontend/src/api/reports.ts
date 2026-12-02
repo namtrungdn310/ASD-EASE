@@ -4,6 +4,9 @@ import { isTelemetry } from "../utils/parseTelemetry";
 import type { Telemetry } from "../types/telemetry";
 
 export interface AiEvent {
+  tier?: 'NONE'|'MODERATE'|'HIGH'|null;
+  measurement_id?: string|null;
+  policy_version?: string|null;
   id: number;
   device_id: string;
   session_id: string | null;
@@ -28,6 +31,7 @@ export interface AiEvent {
 }
 
 export interface AiEventHistory {
+  measurement_id?:string|null;
   event_id: number;
   device_id: string;
   session_id: string | null;
@@ -72,6 +76,8 @@ export async function listAiReportPage(deviceId: string, page: number, signal: A
     throw new Error("Dữ liệu báo cáo không hợp lệ.");
   }
   const items = data.items.filter((item): item is AiEvent => item !== null && typeof item === "object" &&
+    (item.tier===undefined||[null,'NONE','MODERATE','HIGH'].includes(item.tier)) &&
+    (item.measurement_id==null||typeof item.measurement_id==='string') &&
     Number.isInteger(item.id) && item.device_id === deviceId && item.state === "ATTENTION" &&
     (item.session_id === null || typeof item.session_id === "string") &&
     typeof item.probability === "number" && Number.isFinite(item.probability) && item.probability >= 0 && item.probability <= 1 &&
@@ -107,9 +113,10 @@ export async function getAiEventHistory(event: AiEvent, signal: AbortSignal): Pr
   const metadata=data?.inference_metadata;
   const lifecycle=metadata?.lifecycle;
   const knownWindow=event.schema_version==='1.3' && data?.model_window_known===true && data.window_kind==='model_snapshot_1hz' &&
-    metadata?.feature_version==='shared-stress-1hz-v1' && metadata.policy_version==='shared-model-v1' &&
+    metadata?.feature_version==='shared-stress-1hz-v1' && ['shared-model-v1','shared-alert-v2'].includes(metadata.policy_version) &&
     Number.isSafeInteger(metadata.sequence) && metadata.sequence>0 && metadata.nominal_window_ms===60000 &&
-    lifecycle?.version===1 && [lifecycle.observed_at_boot_ms,lifecycle.window_end_boot_ms,metadata.evaluated_at_boot_ms]
+    (lifecycle?.version===1 || (lifecycle?.version===2 || lifecycle?.version===3) && Number.isSafeInteger(lifecycle.grace_remaining_ms) &&
+      lifecycle.grace_remaining_ms>=0 && lifecycle.grace_remaining_ms<=5200) && [lifecycle.observed_at_boot_ms,lifecycle.window_end_boot_ms,metadata.evaluated_at_boot_ms]
       .every(value=>Number.isSafeInteger(value) && value>=0) &&
     lifecycle.window_end_boot_ms<=metadata.evaluated_at_boot_ms && metadata.evaluated_at_boot_ms<=lifecycle.observed_at_boot_ms &&
     data.window_end_ms===event.end_timestamp_ms-(lifecycle.observed_at_boot_ms-lifecycle.window_end_boot_ms) &&
@@ -119,6 +126,7 @@ export async function getAiEventHistory(event: AiEvent, signal: AbortSignal): Pr
   if (!data || data.event_id !== event.last_event_id || data.device_id !== event.device_id ||
       data.session_id !== event.session_id || data.boot_id !== event.boot_id || data.data_origin !== event.data_origin ||
       data.firmware_version !== event.firmware_version || data.model_version !== event.model_version ||
+      (event.measurement_id!=null&&data.measurement_id!==event.measurement_id) ||
       (!knownWindow && !contextWindow) ||
       !["available", "unavailable"].includes(data.status) || typeof data.truncated !== "boolean" ||
       !Number.isSafeInteger(data.window_start_ms) || data.window_start_ms < 0 ||
@@ -133,6 +141,7 @@ export async function getAiEventHistory(event: AiEvent, signal: AbortSignal): Pr
     if (t.device_id !== event.device_id || t.session_id !== event.session_id || t.data_origin !== event.data_origin ||
         t.firmware_version !== event.firmware_version || t.model_version !== event.model_version ||
         t.schema_version !== event.schema_version || t.timestamp_ms <= previous ||
+        (event.measurement_id!=null&&(t.inference?.lifecycle?.version!==3||t.inference.lifecycle.measurement_id!==event.measurement_id)) ||
         t.timestamp_ms < data.window_start_ms || t.timestamp_ms > data.window_end_ms ||
         (knownWindow && t.timestamp_ms===data.window_end_ms)) {
       throw new Error("Mẫu lịch sử nằm ngoài phạm vi cảnh báo.");

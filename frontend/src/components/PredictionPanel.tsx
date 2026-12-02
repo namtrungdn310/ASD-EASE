@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BellRing, BrainCircuit, CheckCircle2, RotateCcw, ShieldAlert } from "lucide-react";
-import type { TeacherAlertItem } from "../api/alerts";
+import type { TeacherAlertItem, DeviceAlertTrackerSnapshot } from "../api/alerts";
 import type { ChartPoint, EngineeringState, Telemetry } from "../types/telemetry";
 import { formatChartTime } from "../utils/chartFormat";
 import { computeLiveStressEvaluation, MODERATE_ENTER_THRESHOLD } from "../utils/stressTier";
@@ -15,6 +15,12 @@ function pointPredictionState(point: ChartPoint): EngineeringState | undefined {
 
 function activePredictionPeriod(telemetry: Telemetry | null, points: ChartPoint[] | undefined, live: boolean, activeModel: boolean, effectiveState?: EngineeringState): string | null {
   const state = effectiveState ?? telemetry?.prediction.state;
+  const life=telemetry?.inference?.lifecycle;
+  if(live && activeModel && telemetry && life?.version===3 && (state==='NORMAL'||state==='ATTENTION')){
+    const start=telemetry.timestamp_ms-(life.observed_at_boot_ms-life.window_start_boot_ms);
+    const end=telemetry.timestamp_ms-(life.observed_at_boot_ms-life.window_end_boot_ms);
+    return start>=0 && end>start?`${formatChartTime(start/1000)} – ${formatChartTime(end/1000)}`:null;
+  }
   if (!live || !activeModel || (state !== "NORMAL" && state !== "ATTENTION") || !points || points.length < 2) {
     return null;
   }
@@ -41,16 +47,36 @@ function formatModelName(modelVersion: string): string {
   return modelVersion;
 }
 
+export type CountdownAnchor={key:string;deadline:number};
+export function anchorCountdown(previous:CountdownAnchor|null,telemetry:Telemetry|null,receivedAt:number|null|undefined):CountdownAnchor|null{
+  const life=telemetry?.inference?.lifecycle;
+  if(life?.version!==3 || receivedAt==null)return null;
+  const remaining=life.measurement_state==='GRACE'?life.grace_remaining_ms:life.next_inference_ms;
+  if(remaining<=0)return null;
+  const key=[telemetry!.device_id,telemetry!.session_id,life.measurement_id,life.measurement_state,
+    life.measurement_state==='READY'?telemetry!.inference!.sequence:0].join(':');
+  const candidate=receivedAt+remaining;
+  return {key,deadline:previous?.key===key?Math.min(previous.deadline,candidate):candidate};
+}
+
 export function computeCountdown(
   telemetry: Telemetry | null,
   points: ChartPoint[] | undefined,
   live: boolean,
-  activeModel: boolean
+  activeModel: boolean,
+  elapsedMs=0
 ): { countdown: number | null; graceCountdown: number | null; effectiveState?: EngineeringState } {
   if (!live || !activeModel || !telemetry) return { countdown: null, graceCountdown: null };
   const lifecycle=telemetry.inference?.lifecycle;
-  if(lifecycle)return {countdown:telemetry.prediction.state==='UNCERTAIN'?null:Math.ceil(lifecycle.next_inference_ms/1000),
-    graceCountdown:null,effectiveState:telemetry.prediction.state};
+  if(lifecycle){
+    const grace=lifecycle.version!==1 && lifecycle.grace_remaining_ms>0;
+    const elapsed=Math.max(0,elapsedMs);
+    const graceMs=grace?Math.max(0,lifecycle.grace_remaining_ms!-elapsed):0;
+    if(grace && graceMs===0)return {countdown:null,graceCountdown:null,effectiveState:'UNCERTAIN'};
+    const nextMs=Math.max(0,lifecycle.next_inference_ms-elapsed);
+    return {countdown:grace || telemetry.prediction.state==='UNCERTAIN' || nextMs===0?null:Math.ceil(nextMs/1000),
+      graceCountdown:grace?Math.min(5,Math.ceil(graceMs/1000)):null,effectiveState:telemetry.prediction.state};
+  }
   const state = telemetry.prediction.state;
   if (state === "UNCERTAIN") return { countdown: null, graceCountdown: null };
   const lastPoint = points && points.length > 0 ? points[points.length - 1] : undefined;
@@ -206,6 +232,8 @@ export function PredictionPanel({
   points,
   live,
   activeTeacherAlert,
+  alertTracker,
+  receivedAtMs,
   onAcknowledgeAlert,
   onViewDetails,
   onResetAi,
@@ -214,6 +242,8 @@ export function PredictionPanel({
   points?: ChartPoint[];
   live: boolean;
   activeTeacherAlert?: TeacherAlertItem | null;
+  alertTracker?: DeviceAlertTrackerSnapshot | null;
+  receivedAtMs?: number|null;
   onAcknowledgeAlert?: (alertId: string) => Promise<void> | void;
   onViewDetails?: () => void;
   onResetAi?: () => Promise<void> | void;
@@ -223,6 +253,13 @@ export function PredictionPanel({
   const [resetFeedback, setResetFeedback] = useState<{ message: string; error: boolean } | null>(null);
   const deviceId = telemetry?.device_id;
   const currentDevice=useRef(deviceId);currentDevice.current=deviceId;
+  const [elapsedMs,setElapsedMs]=useState(0);
+  const timerAnchor=useRef<CountdownAnchor|null>(null);
+  useEffect(()=>{
+    if(!live || receivedAtMs==null){setElapsedMs(0);return;}
+    const refresh=()=>setElapsedMs(Math.max(0,performance.now()-receivedAtMs));
+    refresh();const timer=window.setInterval(refresh,250);return()=>window.clearInterval(timer);
+  },[live,receivedAtMs]);
 
   useEffect(() => {
     setResetFeedback(null);
@@ -237,12 +274,23 @@ export function PredictionPanel({
 
   const synthetic = telemetry?.data_origin === "SYNTHETIC";
   const hasModel = telemetry != null && telemetry.model_version !== "none";
-  const status = !telemetry ? "Chờ dữ liệu" : !synthetic && !hasModel ? "Chưa có mô hình" : !live ? "Tạm ngưng" : synthetic ? "Giả lập" : "Đang hoạt động";
+  const lifecycle=telemetry?.inference?.lifecycle;
+  timerAnchor.current=live?anchorCountdown(timerAnchor.current,telemetry,receivedAtMs):null;
+  const remaining=lifecycle?.version===3&&lifecycle.measurement_state==='GRACE'?lifecycle.grace_remaining_ms:lifecycle?.next_inference_ms??0;
+  const timerCorrection=timerAnchor.current&&receivedAtMs!=null?Math.max(0,receivedAtMs+remaining-timerAnchor.current.deadline):0;
+  const countdownElapsed=elapsedMs+timerCorrection;
+  const waitingForWear=lifecycle && lifecycle.version!==1 && telemetry?.prediction.state==='UNCERTAIN' && lifecycle.window_seconds===0;
+  const inGrace=lifecycle && lifecycle.version!==1 && lifecycle.grace_remaining_ms>countdownElapsed;
+  const status = !telemetry ? "Chờ dữ liệu" : !synthetic && !hasModel ? "Chưa có mô hình" : !live ? "Tạm ngưng" : synthetic ? "Giả lập" : inGrace ? "Tạm mất tín hiệu" : waitingForWear ? "Chờ đo" : lifecycle?.version===3&&['WAITING_HR','GRACE'].includes(lifecycle.measurement_state)?'Chờ tín hiệu':lifecycle?.version===3&&lifecycle.measurement_state==='WARMING'?'Đang hiệu chuẩn':"Đang hoạt động";
   const note = synthetic ? "Dữ liệu giả lập." : null;
   const activeModel = Boolean(hasModel || synthetic);
-  const { countdown, graceCountdown, effectiveState } = computeCountdown(telemetry, points, live, activeModel);
+  const { countdown, graceCountdown, effectiveState } = computeCountdown(telemetry, points, live, activeModel,countdownElapsed);
   const displayState = effectiveState ?? telemetry?.prediction.state;
-  const stressEval = computeLiveStressEvaluation(telemetry, points, live, activeModel, displayState);
+  const baseEval = computeLiveStressEvaluation(telemetry, points, live, activeModel, displayState);
+  const trackerMatches=alertTracker?.device_id===deviceId && alertTracker?.session_id===telemetry?.session_id && alertTracker?.fresh!==false &&
+    (lifecycle?.version!==3 || alertTracker?.measurement_id===lifecycle.measurement_id);
+  const stressEval=trackerMatches?{...baseEval,highHoldSeconds:alertTracker?.high_hold_seconds??0,
+    holdTargetSeconds:alertTracker?.hold_threshold_seconds??10}:baseEval;
   const alert = live && (hasModel || synthetic) && displayState === "ATTENTION";
   const period = activePredictionPeriod(telemetry, points, live, activeModel, displayState);
   const canResetAi = Boolean(onResetAi && live && hasModel && !synthetic);
@@ -294,7 +342,7 @@ export function PredictionPanel({
         <StateCard
           state={displayState}
           stressTier={stressEval.tier}
-          probability={telemetry?.prediction.probability}
+          probability={displayState==='NORMAL'||displayState==='ATTENTION'?telemetry?.prediction.probability:null}
           period={period}
           countdown={countdown}
           graceCountdown={graceCountdown}
@@ -345,8 +393,8 @@ export function PredictionPanel({
                 <div className="teacher-escalation-row">
                   <ShieldAlert size={16} aria-hidden="true" />
                   <div>
-                    <strong>Mức cao · kiểm chứng {stressEval.highHoldSeconds}/{stressEval.holdTargetSeconds}s</strong>
-                    <p>Giữ đủ 10s sẽ báo về điện thoại giáo viên.</p>
+                    <strong>Mức cao · {inGrace?'Tạm mất tín hiệu':lifecycle?.version===3&&!trackerMatches?'Đang đồng bộ':`kiểm chứng ${Math.min(10,Math.floor(stressEval.highHoldSeconds))}/${stressEval.holdTargetSeconds}s`}</strong>
+                    <p>{inGrace?'Chờ tín hiệu trở lại để xác nhận.':alertTracker?.confirmation_pending&&stressEval.highHoldSeconds>=10?'Chờ kết quả AI tiếp theo xác nhận.':'Hai kết quả AI mức cao cách nhau đủ 10s sẽ báo giáo viên.'}</p>
                   </div>
                 </div>
                 <div className="teacher-hold-bar" aria-hidden="true">

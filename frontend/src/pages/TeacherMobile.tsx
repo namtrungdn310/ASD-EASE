@@ -60,6 +60,12 @@ export function TeacherMobile() {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const lastVibratedAlertIdRef = useRef<string | null>(null);
+  const currentDevice=useRef(selectedDeviceId);currentDevice.current=selectedDeviceId;
+  const receivedAt=useRef<number|null>(null);
+  const [nowMs,setNowMs]=useState(()=>performance.now());
+  useEffect(()=>{const timer=window.setInterval(()=>setNowMs(performance.now()),1000);return()=>window.clearInterval(timer);},[]);
+  useEffect(()=>{setSnapshot(null);setActionFeedback('');receivedAt.current=null;},[selectedDeviceId]);
+  useEffect(()=>()=>{void audioCtxRef.current?.close();void wakeLockRef.current?.release();},[]);
 
   const playChime = useCallback((urgent: boolean) => {
     if (typeof window === "undefined") return;
@@ -196,10 +202,10 @@ export function TeacherMobile() {
         if (!active) return;
         const ids = rows.map(r => r.device_id);
         setDeviceIds(ids);
-        setSelectedDeviceId(prev => (prev && ids.includes(prev) ? prev : ids[0] ?? "ESP32-001"));
+        setSelectedDeviceId(prev => (prev && ids.includes(prev) ? prev : ids[0] ?? null));
       })
       .catch(() => {
-        if (active) setSelectedDeviceId(prev => prev ?? "ESP32-001");
+        if (active) setSelectedDeviceId(null);
       });
     return () => {
       active = false;
@@ -207,13 +213,13 @@ export function TeacherMobile() {
     };
   }, [authState]);
 
-  const refreshStatus = useCallback(async () => {
-    if (authState !== "ready") return;
+  const refreshStatus = useCallback(async (signal?:AbortSignal) => {
+    if (authState !== "ready" || !selectedDeviceId) return;
     try {
-      const res = await fetchAlertStatus(selectedDeviceId);
-      if (res) setSnapshot(res);
+      const res = await fetchAlertStatus(selectedDeviceId,signal);
+      if (res && !signal?.aborted && currentDevice.current===selectedDeviceId){receivedAt.current=performance.now();setSnapshot(res);}
     } catch (err) {
-      if (err instanceof Error && err.message === "UNAUTHORIZED") {
+      if (!signal?.aborted && currentDevice.current===selectedDeviceId && err instanceof Error && err.message === "UNAUTHORIZED") {
         setAuthState("needs_pin");
       }
     }
@@ -221,12 +227,13 @@ export function TeacherMobile() {
 
   useEffect(() => {
     if (authState !== "ready") return;
-    void refreshStatus();
-    const timer = window.setInterval(() => void refreshStatus(), 1200);
-    return () => window.clearInterval(timer);
+    const controller=new AbortController();let timer:number|undefined;
+    const poll=async()=>{await refreshStatus(controller.signal);if(!controller.signal.aborted)timer=window.setTimeout(poll,1200);};
+    void poll();return()=>{controller.abort();window.clearTimeout(timer);};
   }, [authState, refreshStatus]);
 
-  const tracker = snapshot?.tracker ?? null;
+  const tracker = snapshot?.tracker?.device_id===selectedDeviceId?snapshot.tracker:null;
+  const stale=tracker?.fresh===false || receivedAt.current===null || nowMs-receivedAt.current>5000;
   const activeAlert: TeacherAlertItem | null = tracker?.active_alert ?? null;
   const unackedAlert = activeAlert && !activeAlert.acknowledged ? activeAlert : null;
 
@@ -248,7 +255,7 @@ export function TeacherMobile() {
       }
     }, 4000);
     return () => window.clearInterval(interval);
-  }, [unackedAlert, soundArmed, playChime]);
+  }, [unackedAlert?.alert_id, soundArmed, playChime]);
 
   useEffect(() => {
     if (!actionFeedback) return;
@@ -258,13 +265,15 @@ export function TeacherMobile() {
 
   const handleAcknowledge = async (alertId: string) => {
     if (actionBusy) return;
+    const actionScope=selectedDeviceId;
     setActionBusy(true);
     try {
       await acknowledgeTeacherAlert(alertId, "Giáo viên trên ĐT", "Đã tiếp cận hỗ trợ học sinh");
+      if(currentDevice.current!==actionScope)return;
       setActionFeedback("Đã xác nhận hỗ trợ · Đồng bộ thành công với Dashboard.");
       await refreshStatus();
     } catch {
-      setActionFeedback("Chưa gửi được xác nhận. Vui lòng chạm lại.");
+      if(currentDevice.current===actionScope)setActionFeedback("Chưa gửi được xác nhận. Vui lòng chạm lại.");
     } finally {
       setActionBusy(false);
     }
@@ -276,10 +285,11 @@ export function TeacherMobile() {
     setActionBusy(true);
     try {
       await snoozeTeacherAlert(targetId, 3);
+      if(currentDevice.current!==targetId)return;
       setActionFeedback("Đã tạm hoãn chuông 3 phút trong lúc hỗ trợ học sinh.");
       await refreshStatus();
     } catch {
-      setActionFeedback("Chưa tạm hoãn được. Vui lòng thử lại.");
+      if(currentDevice.current===targetId)setActionFeedback("Chưa tạm hoãn được. Vui lòng thử lại.");
     } finally {
       setActionBusy(false);
     }
@@ -375,7 +385,7 @@ export function TeacherMobile() {
             ) : (
               <span className="teacher-device-chip">
                 <span className="teacher-live-dot" aria-hidden="true" />
-                {selectedDeviceId ?? "ESP32-001"}
+                {selectedDeviceId ?? "Chưa có thiết bị"}
               </span>
             )}
           </div>
@@ -420,6 +430,7 @@ export function TeacherMobile() {
               <strong>{Math.round(unackedAlert.hold_seconds)} giây</strong> (&gt;= 10 giây) lúc{" "}
               {formatAlertClock(unackedAlert.triggered_at)}.
             </p>
+            {stale&&<p className="teacher-calmed-note">Chưa có dữ liệu mới. Cảnh báo này vẫn chờ xác nhận.</p>}
             {unackedAlert.student_calmed && (
               <p className="teacher-calmed-note">
                 Chỉ số tức thời đang bắt đầu hạ nhiệt, giáo viên vẫn nên kiểm tra nhẹ nhàng.
@@ -460,15 +471,20 @@ export function TeacherMobile() {
               </button>
             </div>
           </section>
+        ) : stale || tracker?.state==='UNCERTAIN' ? (
+          <section className="teacher-hero-card" data-variant="calm" role="status">
+            <h1>{stale?'Chưa có dữ liệu mới':'Chưa xác định'}</h1>
+            <p className="teacher-hero-desc">Chờ kết quả đo hợp lệ từ thiết bị.</p>
+          </section>
         ) : tier === "HIGH" ? (
           <section className="teacher-hero-card" data-variant="verifying" aria-live="polite">
             <div className="teacher-status-pill" data-variant="verifying">
               <ShieldAlert size={18} aria-hidden="true" />
-              <span>Mức cao (&gt;= 90%) · Đang kiểm chứng {holdSec}/10 giây</span>
+              <span>Mức cao · Đang kiểm chứng {holdSec}/10 giây</span>
             </div>
             <h1>Xác suất hiện tại: {probPct}</h1>
             <p className="teacher-hero-desc">
-              Hệ thống đang xác minh đủ cửa sổ 10 giây liên tiếp để loại trừ nhiễu tức thời trước khi phát chuông.
+              Chờ hai kết quả AI mức cao cách nhau đủ 10 giây trước khi báo giáo viên.
             </p>
             <div className="teacher-mobile-progress" aria-hidden="true">
               <span style={{ width: `${holdPct}%` }} />
@@ -482,7 +498,7 @@ export function TeacherMobile() {
             </div>
             <h1>Xác suất hiện tại: {probPct}</h1>
             <p className="teacher-hero-desc">
-              Mức vừa (80%–89%) thường xảy ra tự nhiên khi học sinh tập trung học hoặc làm bài kiểm tra. Hệ thống hiển thị trên Dashboard nhưng <strong>không báo chuông điện thoại</strong>.
+              Hệ thống hiển thị mức vừa trên Dashboard, <strong>chưa báo chuông điện thoại</strong>.
             </p>
           </section>
         ) : (

@@ -18,6 +18,12 @@ def observe_capture(db, snapshot, telemetry):
         return
     runs = db.scalars(select(CaptureRun).where(CaptureRun.device_id == snapshot.device_id,
                                               CaptureRun.state == "OPEN")).all()
+    life=getattr(getattr(telemetry,'inference',None),'lifecycle',None)
+    operation=read_record(db,'measurement_operation',snapshot.device_id,{}) if life and life.version==3 else {}
+    if (operation.get('status')=='PENDING' and operation.get('reset_kind')=='NEW_SUBJECT' and
+        operation.get('boot_id')==snapshot.boot_id and life.measurement_id!=operation.get('previous_measurement_id')):
+        for run in runs:run.state='READY'
+        return  # History remains durable; bind a new capture only after the wearer's ACK transaction.
     active = None
     for run in runs:
         if run.stream_key != snapshot.stream_key:
@@ -25,6 +31,9 @@ def observe_capture(db, snapshot, telemetry):
         else:
             active = run
     if active is None:
+        from app.services.measurement_operations import capture_binding
+        life=getattr(getattr(telemetry,'inference',None),'lifecycle',None)
+        binding=capture_binding(db,snapshot.device_id,snapshot.boot_id,life.measurement_id) if life and life.version==3 else {}
         count = db.scalar(select(func.count()).select_from(CaptureRun).where(
             CaptureRun.device_id == snapshot.device_id, CaptureRun.state.in_(["READY", "PENDING_REVIEW"])))
         if count >= MAX_PENDING_RUNS:
@@ -35,7 +44,9 @@ def observe_capture(db, snapshot, telemetry):
                             ended_ms=snapshot.timestamp_ms, sample_count=0, state="OPEN",
                             metadata_json=json.dumps({"boot_id": snapshot.boot_id, "session_id": snapshot.session_id,
                                 "data_origin": snapshot.data_origin, "firmware_version": snapshot.firmware_version,
-                                "model_version": snapshot.model_version, "feature_version": FEATURE_VERSION}))
+                                "model_version": snapshot.model_version, "feature_version": FEATURE_VERSION,
+                                "measurement_id":getattr(life,'measurement_id',None),
+                                "wearer_subject_id":binding.get('subject_id')}))
         db.add(active)
     active.end_history_id, active.ended_ms = snapshot.id, snapshot.timestamp_ms
     active.sample_count += 1

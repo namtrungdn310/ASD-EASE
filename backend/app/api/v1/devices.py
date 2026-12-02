@@ -4,6 +4,13 @@ from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.db.models import Device
 from app.core.security import operator_auth
+from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
+
+class MeasurementReset(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    reset_kind: Literal['SAME_SUBJECT','NEW_SUBJECT']='SAME_SUBJECT'
+    subject_id: str | None=Field(default=None,pattern=r'^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')
 
 router = APIRouter(tags=["devices"], dependencies=[Depends(operator_auth)])
 
@@ -21,11 +28,14 @@ def devices(request: Request, db: Session = Depends(get_db)) -> list[dict]:
 
 
 @router.post("/devices/{device_id}/ai-reset")
-def reset_device_ai(device_id: str, request: Request) -> dict:
+def reset_device_ai(device_id: str, request: Request, body: MeasurementReset | None=None) -> dict:
     identity = request.app.state.registry.identity(device_id, "DEVICE")
     if identity.transport != "mqtt":
         raise HTTPException(409, "TRANSPORT_UNSUPPORTED")
-    operation=request.app.state.mqtt.request_ai_reset(identity)
+    if body and body.reset_kind=='NEW_SUBJECT':
+        operation=request.app.state.mqtt.request_ai_reset(identity,body.reset_kind,body.subject_id)
+    else:
+        operation=request.app.state.mqtt.request_ai_reset(identity)
     if not operation:
         raise HTTPException(503, "MQTT_UNAVAILABLE")
     return {"accepted": True, **operation, "action": "AI_RESET"}

@@ -83,8 +83,13 @@ def persist_telemetry(db: Session, telemetry: Telemetry, commit=True, *, boot_id
     device.last_telemetry_at = device.last_seen_at
     device.firmware_version = telemetry.firmware_version
     device.data_origin = telemetry.data_origin.value
+    stream_scope=[telemetry.device_id,telemetry.data_origin.value,telemetry.session_id,boot_id]
+    life=getattr(getattr(telemetry,'inference',None),'lifecycle',None)
+    if life is not None and life.version==3:
+        stream_scope.extend([life.measurement_id,telemetry.firmware_version,telemetry.model_version,
+            telemetry.schema_version,telemetry.inference.feature_version,telemetry.inference.policy_version])
     stream_key = hashlib.sha256(json.dumps(
-        [telemetry.device_id, telemetry.data_origin.value, telemetry.session_id, boot_id],
+        stream_scope,
         separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
     snapshot = TelemetryHistory(
         device_id=telemetry.device_id, session_id=telemetry.session_id,

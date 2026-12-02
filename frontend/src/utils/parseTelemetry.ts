@@ -10,24 +10,57 @@ function isAxisVector(value: unknown): boolean {
     isFiniteNumber(value.x) && isFiniteNumber(value.y) && isFiniteNumber(value.z));
 }
 
+const counter=(v:unknown):v is number=>Number.isSafeInteger(v) && Number(v)>=0;
 function isInference(value: unknown): boolean {
-  if(value===null) return true;
-  if(!isRecord(value) || ![8,9].includes(Object.keys(value).length)) return false;
-  if(Object.keys(value).some(k=>!['sequence','evaluated_at_boot_ms','nominal_window_ms','feature_version','policy_version','raw_probability','calibrated_probability','reason_code','lifecycle'].includes(k)))return false;
+  if(value===null)return true;
+  if(!isRecord(value) || ![8,9].includes(Object.keys(value).length) ||
+    Object.keys(value).some(k=>!['sequence','evaluated_at_boot_ms','nominal_window_ms','feature_version','policy_version','raw_probability','calibrated_probability','reason_code','lifecycle'].includes(k)))return false;
   const life=value.lifecycle;
-  if(life!=null && (!isRecord(life) || Object.keys(life).length!==6 || life.version!==1 ||
-    !Number.isSafeInteger(life.window_seconds) || Number(life.window_seconds)<0 || Number(life.window_seconds)>60 ||
-    !Number.isSafeInteger(life.next_inference_ms) || Number(life.next_inference_ms)<0 || Number(life.next_inference_ms)>60000 ||
-    !Number.isSafeInteger(life.observed_at_boot_ms) || Number(life.observed_at_boot_ms)<0 ||
-    !Number.isSafeInteger(life.window_end_boot_ms) || Number(life.window_end_boot_ms)<0 || Number(life.window_end_boot_ms)>Number(life.observed_at_boot_ms) ||
-    !['NONE','MODERATE','HIGH'].includes(String(life.tier))))return false;
-  return Number.isSafeInteger(value.sequence) && Number(value.sequence)>=(life?0:1) &&
-    Number.isSafeInteger(value.evaluated_at_boot_ms) && Number(value.evaluated_at_boot_ms)>=0 &&
-    value.nominal_window_ms===60000 && ['edge-features-v1','shared-stress-1hz-v1'].includes(String(value.feature_version)) &&
-    ['edge-policy-v1','shared-model-v1'].includes(String(value.policy_version)) &&
-    (value.feature_version==='edge-features-v1'?value.policy_version==='edge-policy-v1':value.policy_version==='shared-model-v1') &&
+  if(life!=null){
+    if(!isRecord(life) || ![1,2,3].includes(life.version as number))return false;
+    const keys=['version','window_seconds','next_inference_ms','observed_at_boot_ms','window_end_boot_ms','tier',
+      ...(life.version!==1?['grace_remaining_ms']:[]),
+      ...(life.version===3?['measurement_id','measurement_state','reset_reason','window_start_boot_ms','hr_measured_at_boot_ms','probability_ppm','model_class']:[])];
+    if(Object.keys(life).length!==keys.length || Object.keys(life).some(k=>!keys.includes(k)) ||
+      !counter(life.window_seconds) || life.window_seconds>60 || !counter(life.next_inference_ms) || life.next_inference_ms>60000 ||
+      !counter(life.observed_at_boot_ms) || !counter(life.window_end_boot_ms) || life.window_end_boot_ms>life.observed_at_boot_ms ||
+      Number(life.window_end_boot_ms)>Number(value.evaluated_at_boot_ms) || Number(value.evaluated_at_boot_ms)>life.observed_at_boot_ms ||
+      !['NONE','MODERATE','HIGH'].includes(String(life.tier)))return false;
+    if(life.version!==1 && (!counter(life.grace_remaining_ms) || life.grace_remaining_ms>5200))return false;
+    if(life.version===3 && (
+      typeof life.measurement_id!=='string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(life.measurement_id) ||
+      !['WAITING','WARMING','READY','GRACE','WAITING_HR'].includes(String(life.measurement_state)) ||
+      !['BOOT','OPERATOR','WEAR_LOST','HR_EXPIRED','NEW_SUBJECT','SESSION_CHANGED'].includes(String(life.reset_reason)) ||
+      life.window_start_boot_ms!==Math.max(0,life.window_end_boot_ms-60000) ||
+      (life.hr_measured_at_boot_ms!==null && (!counter(life.hr_measured_at_boot_ms) || life.hr_measured_at_boot_ms>life.observed_at_boot_ms)) ||
+      (life.probability_ppm!==null && (!counter(life.probability_ppm) || life.probability_ppm>1000000)) ||
+      ![null,0,1].includes(life.model_class as null|number) ||
+      (life.measurement_state==='GRACE')!==(Number(life.grace_remaining_ms)>0) ||
+      (life.measurement_state==='WAITING' && (life.window_seconds!==0 || life.next_inference_ms!==0))))return false;
+  }
+  const pair=value.feature_version==='edge-features-v1'?value.policy_version==='edge-policy-v1':
+    value.feature_version==='shared-stress-1hz-v1' && ['shared-model-v1','shared-alert-v2'].includes(String(value.policy_version));
+  return counter(value.sequence) && (life!=null || value.sequence>0) && counter(value.evaluated_at_boot_ms) &&
+    value.nominal_window_ms===60000 && pair &&
+    (value.policy_version==='shared-alert-v2')===(isRecord(life)&&life.version===3) &&
     [value.raw_probability,value.calibrated_probability].every(v=>v===null||isNumberInRange(v,0,1)) &&
     ['NONE','INSUFFICIENT_HR','REPEATED_IMPACT','QUIET_HAND_GUARD','MULTISENSOR_EVIDENCE','PARTIAL_EVIDENCE'].includes(String(value.reason_code));
+}
+function coherentMeasurement(t:Record<string,unknown>):boolean {
+  const meta=t.inference;if(!isRecord(meta)||!isRecord(meta.lifecycle)||meta.lifecycle.version!==3)return true;
+  const l=meta.lifecycle,p=t.prediction;if(!isRecord(p))return false;
+  const active=['NORMAL','ATTENTION'].includes(String(p.state));
+  if(active!==(p.probability!==null) || (l.measurement_state==='READY'&&!active))return false;
+  const quality=t.signal_quality;
+  if(l.measurement_state==='READY'&&isRecord(quality)&&isRecord(quality.hr)&&quality.hr.reason==='no_contact')return false;
+  if(active){
+    if(!['READY','GRACE'].includes(String(l.measurement_state)) || l.window_seconds!==60 || Number(l.window_end_boot_ms)<60000 ||
+      Number(meta.sequence)<1 || l.probability_ppm===null || l.model_class===null ||
+      Math.abs(Number(p.probability)-Number(l.probability_ppm)/1000000)>.000001 || (p.state==='NORMAL')!==(l.tier==='NONE'))return false;
+    const q=Number(l.probability_ppm);
+    if(!(l.tier==='NONE'?q<800000:l.tier==='MODERATE'?q>650000&&q<900000:q>850000))return false;
+  }else if(l.tier!=='NONE'||l.probability_ppm!==null||l.model_class!==null)return false;
+  return t.hr_bpm===null || (counter(l.hr_measured_at_boot_ms)&&Number(l.observed_at_boot_ms)-l.hr_measured_at_boot_ms<=3000);
 }
 
 function isMetricQuality(value: Record<string, unknown>): boolean {
@@ -65,7 +98,7 @@ export function isTelemetry(value: unknown): value is Telemetry {
   }
 
   return (
-    (value.schema_version==='1.3' ? isInference(value.inference) : value.inference==null) &&
+    (value.schema_version==='1.3' ? isInference(value.inference) : value.inference==null) && coherentMeasurement(value) &&
     (
       (value.schema_version === "1.0" && !("acceleration" in movement) && !("angular_velocity" in movement)) ||
       ((value.schema_version === "1.1" || (value.schema_version === "1.2" || value.schema_version === "1.3")) && isAxisVector(movement.acceleration) && isAxisVector(movement.angular_velocity))

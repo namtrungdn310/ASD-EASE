@@ -15,7 +15,7 @@ from app.services.capture_runs import MAX_PENDING_RUNS, describe, get_run, label
 from app.services.operational_store import read_record
 from app.services.transactions import write_transaction
 from app.services.capture_bundle import PortableCapture, export_capture, import_capture, imported_captures
-from app.schemas.capture_annotation import AnnotationRevision
+from app.schemas.capture_annotation import AnnotationRevision, LabelInterval
 
 router = APIRouter(tags=["dataset capture"], dependencies=[Depends(operator_auth)])
 
@@ -49,6 +49,7 @@ class CaptureLabel(BaseModel):
     subject_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
     context: Literal["rest", "active", "stress_mild", "stress_high"]
     label: StrictInt = Field(ge=0,le=1)
+    intervals: list[LabelInterval] | None=Field(default=None,min_length=1,max_length=100)
 
 @router.get("/dataset/captures/summary")
 def summary(db: Session = Depends(get_db)):
@@ -96,6 +97,19 @@ def label(capture_id: str, body: CaptureLabel, db: Session = Depends(get_db)):
     with write_transaction(db):
         run = get_run(db, capture_id)
         result = label_run(db, run, body.subject_id, body.label, body.context)
+        if body.intervals:
+            db.flush()  # autoflush=False: the initial annotation must be visible to revision validation.
+            intervals=[part.model_dump() for part in body.intervals]
+            history=read_record(db,'capture_annotations',capture_id,[])
+            if len(history)>1:
+                if history[1]['intervals']!=intervals or history[1]['subject_id']!=body.subject_id:
+                    from fastapi import HTTPException
+                    raise HTTPException(409,'CAPTURE_LABEL_CONFLICT')
+            else:
+                revise_annotation(db,run,body.subject_id,intervals,'operator_observation','Initial interval annotation',1)
+            from app.services.capture_runs import annotated_windows
+            result['window_count']=len(annotated_windows(run_samples(db,run),intervals))
+            run.result_json=json.dumps(result,ensure_ascii=False,allow_nan=False)
     return result
 
 @router.post("/dataset/captures/{capture_id}/dismiss")

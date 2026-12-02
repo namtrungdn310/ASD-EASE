@@ -15,6 +15,7 @@ export interface CaptureSamplePayload {
 }
 
 export type CaptureContext = "rest" | "active" | "stress_mild" | "stress_high";
+export interface LabelInterval {start_ms:number;end_ms:number;label:0|1;context:CaptureContext}
 
 export interface DatasetCaptureRequest {
   capture_id?: string;
@@ -24,6 +25,7 @@ export interface DatasetCaptureRequest {
   context?: CaptureContext | null;
   label: 0 | 1;
   samples: CaptureSamplePayload[];
+  intervals?: LabelInterval[];
 }
 
 export interface DatasetCaptureResponse {
@@ -90,7 +92,8 @@ export async function saveDatasetCapture(payload: DatasetCaptureRequest): Promis
       credentials: "include",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subject_id: payload.subject_id, context: payload.context, label: payload.label }),
+      body: JSON.stringify({ subject_id: payload.subject_id, context: payload.context, label: payload.label,
+        ...(payload.intervals?{intervals:payload.intervals}:{}) }),
     });
 
   let response = await send();

@@ -11,6 +11,7 @@ import { ImuReadings } from "../components/ImuReadings";
 import { SensorPanel } from "../components/SensorPanel";
 import { SessionControl } from "../components/SessionControl";
 import { DataLabelModal } from "../components/DataLabelModal";
+import { WearerDialog } from '../components/WearerDialog';
 import { useDatasetCapture } from "../hooks/useDatasetCapture";
 import { useLiveTelemetry } from "../hooks/useLiveTelemetry";
 import { formatChartTime } from "../utils/chartFormat";
@@ -22,7 +23,7 @@ export function Dashboard() {
     typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preview_capture") === "1",
   );
   const { telemetry, points, connectionStatus, deviceIds, selectedDeviceId, setSelectedDeviceId,
-    monitoring, connectionTimedOut, connectDevice, disconnectDevice, resetAiWindow } = useLiveTelemetry();
+    monitoring, connectionTimedOut, connectDevice, disconnectDevice, resetAiWindow, receivedAtMs } = useLiveTelemetry();
   const [page, setPage] = useState<"devices" | "reports">(() =>
     typeof window !== "undefined" && window.location.hash === "#reports" ? "reports" : "devices");
   useEffect(() => {
@@ -100,7 +101,7 @@ export function Dashboard() {
         </button>
         <button className="sidebar-nav-button" type="button" aria-label="Xem đối tượng thu thập"
           title={sidebarCollapsed ? "Đối tượng thu thập" : undefined}
-          onClick={() => {void reviewCapture().then(found=>{if(!found)setPreviewCaptureOpen(true);}).catch(()=>setPreviewCaptureOpen(true));}}>
+          onClick={() => setPreviewCaptureOpen(true)}>
           <Users size={18} aria-hidden="true" />
           <span>Đối tượng</span>
         </button>
@@ -183,6 +184,8 @@ export function Dashboard() {
         points={points}
         live={live}
         activeTeacherAlert={activeTeacherAlert}
+        alertTracker={alertSnapshot?.tracker}
+        receivedAtMs={receivedAtMs}
         onAcknowledgeAlert={async alertId => {
           await acknowledgeTeacherAlert(alertId, "Dashboard", "Đã xác nhận hỗ trợ");
           await refreshAlertSnapshot();
@@ -193,18 +196,12 @@ export function Dashboard() {
       </> : <Suspense fallback={<p role="status">Đang mở báo cáo…</p>}><AiReports key={selectedDeviceId} deviceId={selectedDeviceId} /></Suspense>}
     </main>
     {pendingCapture ? (
-      <DataLabelModal capture={pendingCapture} onClose={dismissCapture} />
+      <DataLabelModal key={pendingCapture.captureId??pendingCapture.sessionId} capture={pendingCapture} onClose={dismissCapture} />
     ) : previewCaptureOpen ? (
-      <DataLabelModal
-        capture={{
-          deviceId: selectedDeviceId ?? "ESP32-001",
-          sessionId: "PREVIEW-OFFLINE",
-          durationSeconds: 0,
-          samples: [],
-        }}
-        previewOnly
-        onClose={() => setPreviewCaptureOpen(false)}
-      />
+      <WearerDialog key={selectedDeviceId} deviceId={selectedDeviceId}
+        onApply={async id=>{await resetAiWindow(selectedDeviceId,id);await refreshAlertSnapshot();}}
+        onReview={async()=>{if(!await reviewCapture())throw new Error('NO_CAPTURE');setPreviewCaptureOpen(false);}}
+        onClose={() => setPreviewCaptureOpen(false)}/>
     ) : null}
     {showTeacherModal && (
       <TeacherPhoneModal

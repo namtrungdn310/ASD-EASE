@@ -129,6 +129,8 @@ test('shared history uses the recorded boot to session offset and excludes the w
   try{
     globalThis.fetch=async()=>({ok:true,json:async()=>data});
     assert.equal((await getAiEventHistory(e,new AbortController().signal)).window_end_ms,70000);
+    metadata.lifecycle={...metadata.lifecycle,version:2,grace_remaining_ms:0};
+    assert.equal((await getAiEventHistory(e,new AbortController().signal)).window_end_ms,70000);
     data={...data,window_end_ms:71000};
     await assert.rejects(getAiEventHistory(e,new AbortController().signal));
     data={...data,window_end_ms:70000,items:[{id:1,received_at:'2026-12-02T00:00:00Z',telemetry:{...frame,timestamp_ms:70000}}]};

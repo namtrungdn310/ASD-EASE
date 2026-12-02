@@ -18,7 +18,12 @@ def update_index(db,device_id):
             state['active']=None;continue
         scope=[event.session_id,*([snapshot.boot_id,snapshot.data_origin,snapshot.firmware_version,snapshot.model_version,snapshot.schema_version] if snapshot else [None]*5)]
         meta=json.loads(snapshot.payload_json).get('inference') if snapshot else None
+        life=(meta or {}).get('lifecycle') or {}
+        modern=life.get('version')==3
+        if modern and life.get('measurement_state')!='READY':
+            state['active']=None;continue
         scope.extend([meta.get('feature_version'),meta.get('policy_version')] if meta else [None,None])
+        scope.extend([life.get('measurement_id'),life.get('tier')] if modern else [None,None])
         received=iso(event.created_at)
         elapsed=(datetime.fromisoformat(received)-datetime.fromisoformat(state.get('received',received))).total_seconds()
         delta=event.timestamp_ms-state.get('timestamp',event.timestamp_ms)
@@ -36,6 +41,9 @@ def update_index(db,device_id):
                       state='ATTENTION',probability=event.probability,timestamp_ms=event.timestamp_ms,end_timestamp_ms=event.timestamp_ms,
                       created_at=received,ended_at=received,time_basis='backend_received_at',duration_ms=0,record_count=1,
                       inference_count=None,reason=None,history_available=snapshot is not None and snapshot.boot_id is not None)
+            data.update(tier=life.get('tier') if modern else None,
+                        measurement_id=life.get('measurement_id') if modern else None,
+                        policy_version=meta.get('policy_version') if meta else None)
             episode=AiReportEpisode(id=event.id,device_id=device_id,latest_event_id=event.id,payload_json='{}');db.add(episode)
             db.flush()  # SessionLocal disables autoflush; subsequent events may continue this episode.
         if meta:

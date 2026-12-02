@@ -137,3 +137,7 @@ Khi triển khai, cập nhật đặc tả, Pydantic, TypeScript, C++ và simula
 - Raw1.0 kiểm rate nguyên1..1000Hz; PPG18bit; IMU gia tốc g±2, xoay±250°/s theo profile hiện có; ADC12bit. Không ép chuỗi/bool thành số; null giữ vị trí theo cặp/6 trục. Lưu bền/JCS/chống trùng thuộc runtime hiện tại; mô tả raw “chưa lưu bền” bên trên là mốc lịch sử.
 - Label response mới ghi `storage=backend_history`, `sample_kind=telemetry_snapshot`; không trả tên CSV/JSONL như thể đã tạo file. Summary hiển thị người/nhãn theo revision mới nhất; nhãn trộn khoảng trả null thay vì dùng nhãn ban đầu.
 
+# Cập nhật vòng đời đo shared32
+
+Hành vi hiện hành của firmware0.5.2, lifecycle3 và policy `shared-alert-v2` nằm trong [hợp đồng vòng đời đo](contracts/MEASUREMENT_LIFECYCLE_V3.md). Telemetry gốc vẫn1.3; bộ nhận giữ compatibility lifecycle1/2. Ngưỡng cảnh báo80/90%, hysteresis65/85% và xác nhận hai inference10s có phiên bản riêng với lớp model nhị phân0,44. Các đặc tả cũ bên dưới giữ để đọc dữ liệu lịch sử.
+

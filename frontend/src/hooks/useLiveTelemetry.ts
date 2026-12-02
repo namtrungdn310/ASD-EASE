@@ -246,19 +246,23 @@ export function useLiveTelemetry(staleTimeoutMs = 5000) {
     setConnectionTimedOut(false);
     setMonitoringDeviceId(null);
   };
-  const resetAiWindow = async (deviceId: string | null = currentDeviceId) => {
+  const resetAiWindow = async (deviceId: string | null = currentDeviceId, subjectId?:string) => {
     if (!deviceId) throw new Error("NO_DEVICE");
-    await resetDeviceAi(deviceId);
+    const requestedLife=streamsRef.current.get(deviceId)?.telemetry.inference?.lifecycle;
+    await resetDeviceAi(deviceId,undefined,subjectId?'NEW_SUBJECT':'SAME_SUBJECT',subjectId);
     const existing = streamsRef.current.get(deviceId);
     if (existing) {
+      const actual=existing.telemetry.inference?.lifecycle;
+      if(requestedLife?.version===3 && actual?.version===3 && requestedLife.measurement_id!==actual.measurement_id)return;
       const updated = new Map(streamsRef.current);
-      updated.set(deviceId, resetStreamAiWindow(existing));
+      updated.set(deviceId, resetStreamAiWindow(existing,Boolean(subjectId)));
       streamsRef.current = updated;
       setStreams(updated);
     }
   };
   return {
     telemetry: stream?.telemetry ?? null, points: stream?.points ?? [],
+    receivedAtMs: stream?.receivedAtMs ?? null,
     historySeconds: stream ? (stream.telemetry.timestamp_ms - stream.firstTimestampMs) / 1000 : 0,
     connected: connectionStatus === "live", backendConnected, connectionStatus,
     deviceIds, selectedDeviceId: currentDeviceId, setSelectedDeviceId: chooseDevice,

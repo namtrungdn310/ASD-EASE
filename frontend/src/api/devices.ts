@@ -23,10 +23,11 @@ export async function listDevices(signal: AbortSignal): Promise<DeviceOption[]> 
     .sort((a, b) => (Date.parse(b.last_seen_at ?? "") || 0) - (Date.parse(a.last_seen_at ?? "") || 0) || a.device_id.localeCompare(b.device_id));
 }
 
-export async function resetDeviceAi(deviceId: string, signal?: AbortSignal): Promise<void> {
+export async function resetDeviceAi(deviceId: string, signal?: AbortSignal, resetKind:'SAME_SUBJECT'|'NEW_SUBJECT'='SAME_SUBJECT',subjectId?:string): Promise<void> {
   signal=signal?AbortSignal.any([signal,AbortSignal.timeout(35000)]):AbortSignal.timeout(35000);
   const url = `${apiRoot()}/devices/${encodeURIComponent(deviceId)}/ai-reset`;
-  const send = () => fetch(url, { method: "POST", credentials: "include", cache: "no-store", signal });
+  const send = () => fetch(url, { method: "POST", credentials: "include", cache: "no-store", signal,
+    ...(resetKind==='NEW_SUBJECT'?{headers:{'Content-Type':'application/json'},body:JSON.stringify({reset_kind:resetKind,subject_id:subjectId})}:{}) });
   let response = await send();
   if (response.status === 401 && import.meta.env.DEV && typeof window !== "undefined" && isLoopbackHostname(window.location.hostname)) {
     await openLocalSession(signal ?? new AbortController().signal);

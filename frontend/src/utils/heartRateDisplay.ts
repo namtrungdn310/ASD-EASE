@@ -12,9 +12,12 @@ export function forecastHeartRate(history: readonly ChartPoint[], now: number) {
   const last = measured[measured.length - 1];
   if (!last || last.hr === null || last.time > now || history[history.length - 1].time > now) return null;
   if (history.some(point => point.time >= last.time && point.time <= now && point.hrNoContact)) return null;
-  const age = now - last.time;
+  const lastMeasured=last.hrMeasuredAtSeconds??last.time;
+  const age = now - lastMeasured;
   if (age <= 0 || age > HR_FORECAST_SECONDS) return null;
-  const recent = measured.filter(point => point.time >= last.time - 8).slice(-3);
+  const unique=new Map<number,ChartPoint>();
+  for(const point of measured){const at=point.hrMeasuredAtSeconds??point.time;if(at>=lastMeasured-8)unique.set(at,{...point,time:at});}
+  const recent = [...unique.values()].slice(-3);
   let slope = 0;
   if (recent.length === 3) {
     const [a, b, c] = recent;
@@ -51,7 +54,7 @@ export function heartRatePlot(points: readonly ChartPoint[], enabled: boolean): 
 
 // points do useLiveTelemetry tách theo thiết bị/phiên/nguồn trước khi gọi.
 export function heartRateDisplay(telemetry: Telemetry | null, points: readonly ChartPoint[], live: boolean) {
-  const tracked = telemetry?.firmware_version.endsWith("-tracker") ?? false;
+  const tracked = telemetry?.inference?.lifecycle?.version===3 || (telemetry ? /-(?:tracker|shared32-rr|rr-hardening)$/.test(telemetry.firmware_version) : false);
   const estimated = tracked || (telemetry?.firmware_version.endsWith("-demo") ?? false);
   const value = telemetry?.hr_bpm ?? null;
   const noContact = (telemetry?.schema_version === "1.2" || telemetry?.schema_version === "1.3") && telemetry.signal_quality.hr.reason === "no_contact";

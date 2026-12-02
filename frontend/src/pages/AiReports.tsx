@@ -269,12 +269,12 @@ export function AiReports({ deviceId }: { deviceId: string | null }) {
             </td>
             <td>
               <span className="attention-label">Cần theo dõi</span>
-              <span className="report-tier-tag" data-tier={event.probability >= 0.90 ? "HIGH" : "MODERATE"}>
-                {event.probability >= 0.90 ? "Mức cao" : "Mức vừa"}
+              <span className="report-tier-tag" data-tier={event.tier??'UNKNOWN'}>
+                {event.tier==='HIGH'?'Mức cao':event.tier==='MODERATE'?'Mức vừa':'Chưa rõ mức'}
               </span>
             </td>
             <td>
-              <span className="probability-pill" data-level={event.probability >= 0.90 ? "high" : "medium"}>
+              <span className="probability-pill" data-level={event.tier==='HIGH'?'high':event.tier==='MODERATE'?'medium':'unknown'}>
                 {Math.round(event.probability * 100)}%
               </span>
             </td>

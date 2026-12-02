@@ -33,6 +33,7 @@ def event_history(db, device_id, event_id):
         result['inference_id']=f"{snapshot.boot_id}:{metadata['sequence']}"
         result['inference_metadata']=metadata
         life=metadata.get('lifecycle')
+        if life and life.get('version')==3:result['measurement_id']=life['measurement_id']
         if life and metadata['feature_version']=='shared-stress-1hz-v1' and metadata['sequence']>0:
             end=event.timestamp_ms-(life['observed_at_boot_ms']-life['window_end_boot_ms'])
             if end>=60000:

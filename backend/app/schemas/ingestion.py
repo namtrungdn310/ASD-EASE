@@ -69,6 +69,31 @@ class InboundTelemetry(WireModel):
                     self.prediction.probability is not None or self.inference.raw_probability is not None or
                     self.inference.calibrated_probability is not None or self.prediction.state not in {'CALIBRATING','UNCERTAIN'}):
                 raise ValueError('Sequence zero is reserved for authoritative warmup')
+            life=self.inference.lifecycle
+            if life is not None and life.version==3:
+                active=self.prediction.state in {'NORMAL','ATTENTION'}
+                if active != (self.prediction.probability is not None):
+                    raise ValueError('MEASUREMENT_PREDICTION_MISMATCH')
+                if life.measurement_state=='READY' and not active:
+                    raise ValueError('READY_WITHOUT_INFERENCE')
+                if life.measurement_state=='READY' and getattr(getattr(self.signal_quality,'hr',None),'reason',None)=='no_contact':
+                    raise ValueError('READY_WITHOUT_CONTACT')
+                if active:
+                    if (life.measurement_state not in {'READY','GRACE'} or life.window_seconds!=60 or
+                        life.window_end_boot_ms<60000 or self.inference.sequence==0 or
+                        life.probability_ppm is None or life.model_class is None or
+                        abs(self.prediction.probability-life.probability_ppm/1000000)>0.000001):
+                        raise ValueError('ACTIVE_INFERENCE_INVALID')
+                    if (self.prediction.state=='NORMAL') != (life.tier=='NONE'):
+                        raise ValueError('PREDICTION_TIER_MISMATCH')
+                    p=life.probability_ppm
+                    if not {'NONE':p<800000,'MODERATE':650000<p<900000,'HIGH':p>850000}[life.tier]:
+                        raise ValueError('POLICY_TIER_PROBABILITY_MISMATCH')
+                elif life.tier!='NONE' or life.probability_ppm is not None or life.model_class is not None:
+                    raise ValueError('INACTIVE_WITH_POLICY_RESULT')
+                if self.hr_bpm is not None and (life.hr_measured_at_boot_ms is None or
+                    life.observed_at_boot_ms-life.hr_measured_at_boot_ms>3000):
+                    raise ValueError('STALE_HR_AS_NEW_MEASUREMENT')
         return self
 
     def telemetry(self):

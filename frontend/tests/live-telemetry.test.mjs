@@ -176,6 +176,23 @@ test("tracker HR is labelled as an estimate and keeps the same expiry semantics"
   assert.equal(noContactPlot[2].hrForecast, null);
 });
 
+test('shared32 RR firmware retains the existing 15s presentation-only HR estimate',()=>{
+  const points=[{time:1,hr:78},{time:6,hr:null}];
+  for(const version of ['0.5.0-shared32-rr','0.5.1-shared32-rr','0.5.0-rr-hardening']){
+    const telemetry=payload({firmware_version:version,hr_bpm:null,timestamp_ms:6000});
+    const original=JSON.stringify({telemetry,points});
+    const display=heartRateDisplay(telemetry,points,true);
+    assert.equal(display.tracked,true);assert.equal(display.predicted,true);assert.equal(display.value,78);
+    assert.equal(heartRateDisplay({...telemetry,timestamp_ms:16000},points,true).predicted,true);
+    assert.equal(heartRateDisplay({...telemetry,timestamp_ms:16001},points,true).value,null);
+    const noContact={...telemetry,schema_version:'1.3',signal_quality:{hr:{reason:'no_contact'}}};
+    assert.equal(heartRateDisplay(noContact,points,true).value,null);
+    assert.equal(heartRateDisplay(telemetry,points,false).value,null);
+    assert.equal(JSON.stringify({telemetry,points}),original);
+    assert.ok(plain(setup({telemetry,points})).includes('Nét đứt: nhịp duy trì tối đa 15 giây'));
+  }
+});
+
 test("forecast bridges only short gaps in a separate series and never alters measurements", () => {
   const points = [{ time: 0, hr: 70 }, { time: 1, hr: 71 }, { time: 2, hr: 72 },
     ...Array.from({ length: 16 }, (_, index) => ({ time: index + 3, hr: null })), { time: 19, hr: 75 }];

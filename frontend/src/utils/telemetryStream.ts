@@ -8,9 +8,12 @@ export interface TelemetryStream {
   receivedAtMs: number;
   firstTimestampMs: number;
   awaitingResetCalibration?: number;
+  awaitingMeasurementId?: string;
 }
 
-export function resetStreamAiWindow(stream: TelemetryStream): TelemetryStream {
+export function resetStreamAiWindow(stream: TelemetryStream,clearHr=false): TelemetryStream {
+  const life=stream.telemetry.inference?.lifecycle;
+  const modern=life?.version===3;
   const isUncertain = stream.telemetry.prediction.state === "UNCERTAIN";
   const nextState: EngineeringState = isUncertain ? "UNCERTAIN" : "CALIBRATING";
   const resetPoints: ChartPoint[] = stream.points.map((point, index) => {
@@ -32,13 +35,17 @@ export function resetStreamAiWindow(stream: TelemetryStream): TelemetryStream {
     ...stream,
     telemetry: {
       ...stream.telemetry,
+      ...(clearHr?{hr_bpm:null}:{}),
+      ...(modern?{inference:{...stream.telemetry.inference!,evaluated_at_boot_ms:0,raw_probability:null,calibrated_probability:null,
+        lifecycle:{...life,window_seconds:0,next_inference_ms:60000,window_start_boot_ms:0,window_end_boot_ms:0,
+          measurement_state:'WARMING' as const,grace_remaining_ms:0,tier:'NONE' as const,probability_ppm:null,model_class:null}}}:{}),
       prediction: {
         probability: null,
         state: nextState,
       },
     },
-    points: resetPoints,
-    ...(isUncertain ? {} : { awaitingResetCalibration: 3 }),
+    points: clearHr?[]:resetPoints,
+    ...(modern?{awaitingMeasurementId:life.measurement_id}:isUncertain ? {} : { awaitingResetCalibration: 3 }),
   };
 }
 
@@ -47,6 +54,15 @@ export function updateTelemetryStream(
   rawNext: Telemetry,
   receivedAtMs: number
 ): TelemetryStream {
+  const previousLife=previous?.telemetry.inference?.lifecycle;
+  const nextLife=rawNext.inference?.lifecycle;
+  const sameIdentity=previous?.telemetry.device_id===rawNext.device_id&&previous?.telemetry.data_origin===rawNext.data_origin&&
+    previous?.telemetry.session_id===rawNext.session_id&&previous?.telemetry.firmware_version===rawNext.firmware_version;
+  if(sameIdentity&&previous?.awaitingMeasurementId && rawNext.timestamp_ms>=previous.telemetry.timestamp_ms &&
+    (nextLife?.version!==3 || nextLife.measurement_id===previous.awaitingMeasurementId))return previous;
+  if(sameIdentity&&previousLife?.version===3 && nextLife?.version===3 &&
+    rawNext.timestamp_ms>=previous.telemetry.timestamp_ms && /^\d+$/.test(nextLife.measurement_id) && /^\d+$/.test(previousLife.measurement_id) &&
+    BigInt(nextLife.measurement_id)<BigInt(previousLife.measurement_id))return previous;
   const sameStream =
     previous !== null &&
     previous.telemetry.device_id === rawNext.device_id &&
@@ -54,7 +70,8 @@ export function updateTelemetryStream(
     previous.telemetry.data_origin === rawNext.data_origin &&
     previous.telemetry.schema_version === rawNext.schema_version &&
     previous.telemetry.firmware_version === rawNext.firmware_version &&
-    previous.telemetry.model_version === rawNext.model_version;
+    previous.telemetry.model_version === rawNext.model_version &&
+    (previousLife?.version!==3 || nextLife?.version!==3 || previousLife.measurement_id===nextLife.measurement_id);
 
   if (
     previous !== null &&
@@ -172,6 +189,8 @@ export function updateTelemetryStream(
   const point: ChartPoint = {
     time: next.timestamp_ms / 1000,
     hr: next.hr_bpm,
+    ...(nextLife?.version===3?{measurementId:nextLife.measurement_id,
+      ...(nextLife.hr_measured_at_boot_ms!==null?{hrMeasuredAtSeconds:(next.timestamp_ms-(nextLife.observed_at_boot_ms-nextLife.hr_measured_at_boot_ms))/1000}:{})}:{}),
     ...(isNoContact ? { hrNoContact: true } : {}),
     gsr: next.gsr.raw,
     movement: next.movement.score,
