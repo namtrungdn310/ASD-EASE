@@ -26,6 +26,8 @@ ai/data/synthetic/manifests/*
 !ai/data/synthetic/manifests/.gitkeep
 ai/data/collected/*
 !ai/data/collected/.gitkeep
+# File dữ liệu thực nghiệm được nhập tạm ở thư mục gốc.
+/raw_captures.jsonl
 ai/.generated/
 # Dataset bên ngoài: chỉ đưa tài liệu nguồn vào Git.
 /ai/data/external/*
@@ -40,6 +42,9 @@ ai/.generated/
 !/ai/data/external/wesad/README.md
 /ai/data/interim/wesad/
 /ai/data/processed/wesad/
+/ai/data/processed/shared-stress/
+/ai/models/shared-stress-study-*/
+/ai/models/system-hardening-study-*/
 .pio/
 .vscode/
 mosquitto/config/password.txt

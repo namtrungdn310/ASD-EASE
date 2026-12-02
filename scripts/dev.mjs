@@ -73,6 +73,8 @@ async function main() {
   const backendPort = process.env.BACKEND_HOST_PORT || "8002";
   const environment = {
     ...process.env, ...local.compose, ASD_DEV_CREDENTIALS_DIR: local.credentialsDirectory,
+    ASD_LAN_HOST: local.brokerHost,
+    ASD_LAN_HOSTS: (local.lanHosts ?? [local.brokerHost]).join(","),
     BACKEND_HOST_PORT: backendPort,
     VITE_API_BASE_URL: `http://localhost:${backendPort}`, VITE_WS_URL: `ws://localhost:${backendPort}/api/v1/ws/live`,
     VITE_DEFAULT_DEVICE_ID: local.deviceId,
@@ -105,9 +107,10 @@ async function main() {
   writeFileSync(statePath, JSON.stringify({ backendSource: digest, frontendLock: dependencies }, null, 2) + "\n");
   const url = "http://localhost:5173";
   console.log(`Dashboard: ${url} — chọn thiết bị rồi bấm Kết nối để bắt đầu theo dõi.`);
+  console.log(`Điện thoại Giáo viên (LAN): http://${local.brokerHost}:5173/#teacher — lấy mã ghép nối trên Dashboard.`);
   console.log("npm run dev không build hoặc nạp firmware. Dùng npm run device:flash khi cần nạp ESP qua USB.");
   console.log("Ctrl+C dừng frontend. Dùng npm run dev:stop ở root để dừng broker/backend khi cần.");
-  const args = [join(frontend, "node_modules/vite/bin/vite.js"), "--host", "localhost", "--port", "5173", "--strictPort"];
+  const args = [join(frontend, "node_modules/vite/bin/vite.js"), "--host", "0.0.0.0", "--port", "5173", "--strictPort"];
   if (!process.argv.includes("--no-open")) args.push("--open", url);
   const child = spawn(process.execPath, args, { cwd: frontend, env: environment, stdio: "inherit" });
   let stopping = false;

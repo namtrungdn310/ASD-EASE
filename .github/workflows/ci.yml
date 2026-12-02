@@ -117,11 +117,17 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install platformio==6.2.0 -r backend/requirements.txt
-      - run: pio run -d ai/edge_firmware -e esp32s3_supermini -e esp32s3_network_check -e esp32s3_serial_check -e esp32s3_hr_tracker
+      - run: pio run -d ai/edge_firmware -e esp32s3_supermini -e esp32s3_network_check -e esp32s3_serial_check -e esp32s3_hr_tracker -e esp32s3_shared_check -e esp32s3_legacy_model
       - name: Validate shared and compatibility headers
         run: python .github/scripts/check-firmware-headers.py
       - name: Validate WESAD fallback, Kalman, default hybrid and C++ export parity
         run: python scripts/check_edge_ai_integration.py
+      - name: Validate native feature formulas against independent Python reference
+        run: python scripts/check_feature_pipeline.py --report backend/storage/local/feature-parity-ci.json
+      - name: Validate HR recovery and shared32 runtime lifecycle
+        run: |
+          python scripts/check_hr_filter_recovery.py
+          python scripts/check_shared_runtime.py
       - name: Validate PPG FIFO reader with delayed batches and I2C failures
         run: |
           python scripts/check_ppg_acquisition.py
