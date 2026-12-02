@@ -10,7 +10,7 @@ import react from "@vitejs/plugin-react";
 let server, LocalConnection, current;
 before(async () => {
   server = await createServer({ configFile: false, root: fileURLToPath(new URL("../", import.meta.url)),
-    plugins: [react()], server: { middlewareMode: true, hmr: false }, appType: "custom" });
+    plugins: [react()], server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom" });
   ({ LocalConnection } = await server.ssrLoadModule("/src/components/LocalConnection.tsx"));
 });
 after(async () => { await server?.close(); });

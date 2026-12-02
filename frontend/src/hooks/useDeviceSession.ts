@@ -9,19 +9,20 @@ export function useDeviceSession(deviceId: string | null, origin?: DataOrigin) {
   const [verified, setVerified] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
+    setSession(null); setVerified(false); setError('');
     const controller = new AbortController();
     let timer: number | undefined;
     const poll = async () => {
       let nextDelay = 4000;
       try {
         if (!deviceId || !origin) return;
-        const rows = await listDeviceSessions(controller.signal);
+        const rows = await listDeviceSessions(controller.signal, deviceId);
         if (controller.signal.aborted) return;
         const matching = rows.filter(row => row.device_id === deviceId && row.data_origin === origin)
           .sort((a, b) => (Date.parse(b.requested_at ?? "") || 0) - (Date.parse(a.requested_at ?? "") || 0));
         const found = matching.find(isActiveSession) ?? matching[0] ?? null;
         setSession(found); setVerified(true); setError("");
-        if (isActiveSession(found)) nextDelay = 1000;
+        if (found?.state==='STARTING' || found?.state==='STOPPING') nextDelay = 1000;
       } catch (failure) {
         if (!controller.signal.aborted) { setVerified(false); setError(sessionErrorMessage(failure)); }
       } finally {

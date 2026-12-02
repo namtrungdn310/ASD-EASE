@@ -41,7 +41,7 @@ const payload = (changes = {}) => ({
 before(async () => {
   server = await createServer({
     root: fileURLToPath(new URL("../", import.meta.url)),
-    server: { middlewareMode: true, hmr: false },
+    server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
     plugins: [{
       name: "dashboard-test-hook",

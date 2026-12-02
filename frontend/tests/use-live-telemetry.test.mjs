@@ -25,7 +25,7 @@ const payload = (patch = {}) => ({
 before(async () => {
   server = await createServer({
     root: fileURLToPath(new URL("../", import.meta.url)),
-    server: { middlewareMode: true, hmr: false }, appType: "custom",
+    server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom",
   });
   ({ useLiveTelemetry } = await server.ssrLoadModule("/src/hooks/useLiveTelemetry.ts"));
   ({ Dashboard } = await server.ssrLoadModule("/src/pages/Dashboard.tsx"));
@@ -116,7 +116,7 @@ async function mount({ strict = false, dashboard = false, failures = 0, timeout 
       if (String(url).endsWith('/api/v1/devices')) {
         return { ok: true, status: 200, json: async () => structuredClone(devices.map(row => ({ data_origin: 'DEVICE', ...row }))) };
       }
-      if (String(url).endsWith('/api/v1/sessions')) {
+      if (new URL(String(url), 'http://localhost').pathname.endsWith('/api/v1/sessions')) {
         sessionRequests.push({ url, options });
         return { ok: true, status: 200, json: async () => structuredClone(sessionRows) };
       }

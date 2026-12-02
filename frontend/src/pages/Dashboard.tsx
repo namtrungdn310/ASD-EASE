@@ -1,8 +1,10 @@
-import { useEffect, useState, type MouseEvent } from "react";
-import { Activity, ChevronDown, CircleAlert, Monitor, FileChartColumn, PanelLeftClose, PanelLeftOpen, Users, Waves } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { Activity, ChevronDown, CircleAlert, Monitor, FileChartColumn, PanelLeftClose, PanelLeftOpen, Smartphone, Users, Waves } from "lucide-react";
+import { acknowledgeTeacherAlert, fetchAlertStatus, type AlertStatusResponse } from "../api/alerts";
 import { DeviceStatus } from "../components/DeviceStatus";
 import { PredictionPanel } from "../components/PredictionPanel";
-import { AiReports } from "./AiReports";
+import { TeacherPhoneModal } from "../components/TeacherPhoneModal";
+const AiReports=lazy(()=>import('./AiReports').then(module=>({default:module.AiReports})));
 import { HeartRateChart } from "../components/HeartRateChart";
 import { GSRChart } from "../components/GSRChart";
 import { ImuReadings } from "../components/ImuReadings";
@@ -35,7 +37,44 @@ export function Dashboard() {
     setPage(next);
   };
   const live = connectionStatus === "live";
-  const { pendingCapture, dismissCapture, clearActiveCapture } = useDatasetCapture(telemetry, live);
+  const { pendingCapture, dismissCapture, captureError, reviewCapture } = useDatasetCapture(telemetry, live);
+  const [showTeacherModal, setShowTeacherModal] = useState(false);
+  const [alertSnapshot, setAlertSnapshot] = useState<AlertStatusResponse | null>(null);
+  const alertDeviceScope=useRef(selectedDeviceId);
+  alertDeviceScope.current=selectedDeviceId;
+
+  const refreshAlertSnapshot = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const res = await fetchAlertStatus(selectedDeviceId, signal);
+      if (res && !signal?.aborted && alertDeviceScope.current===selectedDeviceId) setAlertSnapshot(res);
+    } catch {
+      /* Trạng thái cảnh báo phụ trợ không làm gián đoạn luồng đo chính */
+    }
+  }, [selectedDeviceId]);
+
+  useEffect(() => {
+    setAlertSnapshot(null);
+    setShowTeacherModal(false);
+    setPreviewCaptureOpen(false);
+  },[selectedDeviceId]);
+
+  useEffect(() => {
+    if (!live && !showTeacherModal) return;
+    const controller = new AbortController();
+    let timer:number|undefined;
+    const poll=async()=>{
+      await refreshAlertSnapshot(controller.signal);
+      if(!controller.signal.aborted)timer=window.setTimeout(poll,2000);
+    };
+    void poll();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [live, showTeacherModal, refreshAlertSnapshot]);
+
+  const activeTeacherAlert = alertSnapshot?.tracker?.active_alert ?? null;
+  const hasUnackedTeacherAlert = Boolean(activeTeacherAlert && !activeTeacherAlert.acknowledged);
   const connecting = monitoring && !connectionTimedOut && !live && connectionStatus !== "stale";
   const current = live ? telemetry : null;
   const chartScope = JSON.stringify([selectedDeviceId, telemetry?.session_id, telemetry?.data_origin, telemetry?.schema_version]);
@@ -60,10 +99,10 @@ export function Dashboard() {
           <span>{sidebarCollapsed ? "Mở rộng" : "Thu gọn"}</span>
         </button>
         <button className="sidebar-nav-button" type="button" aria-label="Xem đối tượng thu thập"
-          title={sidebarCollapsed ? "Đối tượng thu thập (53)" : undefined}
-          onClick={() => setPreviewCaptureOpen(true)}>
+          title={sidebarCollapsed ? "Đối tượng thu thập" : undefined}
+          onClick={() => {void reviewCapture().then(found=>{if(!found)setPreviewCaptureOpen(true);}).catch(()=>setPreviewCaptureOpen(true));}}>
           <Users size={18} aria-hidden="true" />
-          <span>Đối tượng (53)</span>
+          <span>Đối tượng</span>
         </button>
       </nav>
       <section className="sidebar-device-info" aria-label="Thông tin thiết bị">
@@ -98,6 +137,17 @@ export function Dashboard() {
                 connecting={connecting} inline />}
               <ChevronDown className="header-device-arrow" size={14} aria-hidden="true" />
             </div>
+            <button
+              type="button"
+              className="teacher-phone-button"
+              data-alert={hasUnackedTeacherAlert}
+              onClick={() => setShowTeacherModal(true)}
+              title="Kết nối điện thoại giáo viên nhận cảnh báo căng thẳng mức cao"
+            >
+              <Smartphone size={16} aria-hidden="true" />
+              <span>Điện thoại GV</span>
+              {hasUnackedTeacherAlert && <span className="teacher-phone-dot" aria-hidden="true" />}
+            </button>
             <button type="button" className="device-connect-button" disabled={!selectedDeviceId || connecting}
               aria-busy={connecting}
               data-connected={live} onClick={live ? disconnectDevice : connectDevice}>
@@ -112,25 +162,35 @@ export function Dashboard() {
     </header>
 
     <main id="dashboard-content" className={`workspace-content ${page === "devices" ? "device-workspace" : "reports-workspace"}`} tabIndex={-1}>
+      {captureError && <p className="connection-feedback" role="status">{captureError}</p>}
       {page === "devices" ? <>
       <div className="sensor-grid" data-live={live}>
-        <SensorPanel title={hr.estimated ? "Nhịp tim ước tính" : "Nhịp tim"} icon={Activity} value={display(hr.value, 1)} unit="bpm" quality={current?.schema_version === "1.2" ? current.signal_quality.hr : undefined} live={live}
+        <SensorPanel title={hr.estimated ? "Nhịp tim ước tính" : "Nhịp tim"} icon={Activity} value={display(hr.value, 1)} unit="bpm" quality={(current?.schema_version === "1.2" || current?.schema_version === "1.3") ? current.signal_quality.hr : undefined} live={live}
           footer={hr.tracked ? <><CircleAlert size={14} aria-hidden="true" /><span>Nét đứt: nhịp duy trì tối đa 15 giây.</span></> : undefined}
           detail={hr.predicted ? <p className="sensor-note">Đang duy trì · {hr.ageSeconds} giây chờ xung mới.</p> :
             hr.held ? <p className="sensor-note">Nhận cách đây {hr.ageSeconds} giây · đang tìm lại nhịp.</p> :
             hr.estimated && !hr.tracked ? <p className="sensor-note">Bản demo · số đo tương đối.</p> : null}>
           <HeartRateChart key={chartScope} data={points} embedded tracked={hr.tracked} />
         </SensorPanel>
-        <SensorPanel title="Điện da (GSR)" icon={Waves} value={display(telemetry?.gsr.raw, 0)} unit="ADC" quality={current?.schema_version === "1.2" ? current.signal_quality.gsr : undefined} live={live}>
+        <SensorPanel title="Điện da (GSR)" icon={Waves} value={display(telemetry?.gsr.raw, 0)} unit="ADC" quality={(current?.schema_version === "1.2" || current?.schema_version === "1.3") ? current.signal_quality.gsr : undefined} live={live}>
           <GSRChart key={chartScope} data={points} embedded />
         </SensorPanel>
         <ImuReadings key={chartScope} telemetry={telemetry} points={points} live={live} />
       </div>
 
-      <PredictionPanel telemetry={telemetry} points={points} live={live}
-        onResetAi={selectedDeviceId ? async () => { clearActiveCapture(); await resetAiWindow(selectedDeviceId); } : undefined}
-        onViewDetails={() => { window.location.hash = "reports"; setPage("reports"); }} />
-      </> : <AiReports key={selectedDeviceId} deviceId={selectedDeviceId} points={points} />}
+      <PredictionPanel
+        telemetry={telemetry}
+        points={points}
+        live={live}
+        activeTeacherAlert={activeTeacherAlert}
+        onAcknowledgeAlert={async alertId => {
+          await acknowledgeTeacherAlert(alertId, "Dashboard", "Đã xác nhận hỗ trợ");
+          await refreshAlertSnapshot();
+        }}
+        onResetAi={selectedDeviceId ? async () => { await resetAiWindow(selectedDeviceId); await refreshAlertSnapshot(); } : undefined}
+        onViewDetails={() => { window.location.hash = "reports"; setPage("reports"); }}
+      />
+      </> : <Suspense fallback={<p role="status">Đang mở báo cáo…</p>}><AiReports key={selectedDeviceId} deviceId={selectedDeviceId} /></Suspense>}
     </main>
     {pendingCapture ? (
       <DataLabelModal capture={pendingCapture} onClose={dismissCapture} />
@@ -146,6 +206,14 @@ export function Dashboard() {
         onClose={() => setPreviewCaptureOpen(false)}
       />
     ) : null}
+    {showTeacherModal && (
+      <TeacherPhoneModal
+        deviceId={selectedDeviceId}
+        initialTelegram={alertSnapshot?.telegram ?? null}
+        onClose={() => setShowTeacherModal(false)}
+        onChanged={() => void refreshAlertSnapshot()}
+      />
+    )}
     </div>
   </div>;
 }

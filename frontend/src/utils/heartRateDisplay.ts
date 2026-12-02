@@ -54,7 +54,7 @@ export function heartRateDisplay(telemetry: Telemetry | null, points: readonly C
   const tracked = telemetry?.firmware_version.endsWith("-tracker") ?? false;
   const estimated = tracked || (telemetry?.firmware_version.endsWith("-demo") ?? false);
   const value = telemetry?.hr_bpm ?? null;
-  const noContact = telemetry?.schema_version === "1.2" && telemetry.signal_quality.hr.reason === "no_contact";
+  const noContact = (telemetry?.schema_version === "1.2" || telemetry?.schema_version === "1.3") && telemetry.signal_quality.hr.reason === "no_contact";
   const fresh = { value, estimated, tracked, held: false, predicted: false, ageSeconds: null as number | null };
   if (!telemetry || value !== null || !estimated || !live || noContact) return fresh;
   const now = telemetry.timestamp_ms / 1000;

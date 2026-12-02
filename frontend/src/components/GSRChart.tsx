@@ -1,5 +1,6 @@
 import type { ChartPoint } from "../types/telemetry";
+import { memo } from 'react';
 import { MetricChart } from "./MetricChart";
-export const GSRChart = ({data, embedded = false}: {data: ChartPoint[]; embedded?: boolean}) =>
-  <MetricChart title="Điện da" data={data} dataKey="gsr" color="#16705c" unit="ADC" embedded={embedded} />;
+export const GSRChart = memo(({data, embedded = false}: {data: ChartPoint[]; embedded?: boolean}) =>
+  <MetricChart title="Điện da" data={data} dataKey="gsr" color="#16705c" unit="ADC" embedded={embedded} />);
 

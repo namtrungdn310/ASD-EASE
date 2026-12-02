@@ -52,7 +52,9 @@ export function updateTelemetryStream(
     previous.telemetry.device_id === rawNext.device_id &&
     previous.telemetry.session_id === rawNext.session_id &&
     previous.telemetry.data_origin === rawNext.data_origin &&
-    previous.telemetry.schema_version === rawNext.schema_version;
+    previous.telemetry.schema_version === rawNext.schema_version &&
+    previous.telemetry.firmware_version === rawNext.firmware_version &&
+    previous.telemetry.model_version === rawNext.model_version;
 
   if (
     previous !== null &&
@@ -65,6 +67,7 @@ export function updateTelemetryStream(
   let awaitingResetCalibration = sameStream ? previous?.awaitingResetCalibration : undefined;
   let holdingPreReset = false;
   let next = rawNext;
+  if(rawNext.inference?.lifecycle)awaitingResetCalibration=undefined;
   if (awaitingResetCalibration && awaitingResetCalibration > 0) {
     if (rawNext.prediction.state === "CALIBRATING") {
       awaitingResetCalibration = undefined;
@@ -87,7 +90,7 @@ export function updateTelemetryStream(
       ? previous.points
       : [];
 
-  const isNoContact = next.schema_version === "1.2" && next.signal_quality.hr.reason === "no_contact";
+  const isNoContact = (next.schema_version === "1.2" || next.schema_version === "1.3") && next.signal_quality.hr.reason === "no_contact";
   let isHrLostOver15s = false;
   if (!isNoContact && next.hr_bpm === null && history.length > 0) {
     const nextSec = next.timestamp_ms / 1000;
@@ -110,7 +113,9 @@ export function updateTelemetryStream(
   let calibValidSeconds: number | undefined;
   let noContactSeconds: number | undefined;
 
-  if (hasActiveModel) {
+  if(next.inference?.lifecycle){
+    if(next.prediction.state==='CALIBRATING')calibValidSeconds=next.inference.lifecycle.window_seconds;
+  } else if (hasActiveModel) {
     if (next.prediction.state === "CALIBRATING") {
       // Kiểm tra xem vừa mới chuyển từ NORMAL / ATTENTION sang trong vòng 5 giây ân hạn hay không
       let dropLen = 0;

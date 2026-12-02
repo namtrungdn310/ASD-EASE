@@ -17,6 +17,7 @@ export interface CaptureSamplePayload {
 export type CaptureContext = "rest" | "active" | "stress_mild" | "stress_high";
 
 export interface DatasetCaptureRequest {
+  capture_id?: string;
   device_id: string;
   session_id: string | null;
   subject_id?: string | null;
@@ -35,15 +36,15 @@ export interface DatasetCaptureResponse {
   sample_count: number;
   window_count: number;
   duration_seconds: number;
-  dataset_file: string;
-  raw_file: string;
+  storage?: "backend_history";
+  sample_kind?: "telemetry_snapshot";
 }
 
 export interface PreviousBatchSummary {
   batch_number: number;
   duration_seconds: number;
   sample_count: number;
-  label: 0 | 1;
+  label: 0 | 1 | null;
   subject_id?: string | null;
   context?: string | null;
 }
@@ -81,14 +82,15 @@ export async function fetchDatasetCaptureSummary(): Promise<DatasetCaptureSummar
 }
 
 export async function saveDatasetCapture(payload: DatasetCaptureRequest): Promise<DatasetCaptureResponse> {
-  const url = `${apiRoot()}/dataset/captures`;
+  if (!payload.capture_id) throw new Error("CAPTURE_ID_REQUIRED");
+  const url = `${apiRoot()}/dataset/captures/${encodeURIComponent(payload.capture_id)}/label`;
   const send = () =>
     fetch(url, {
       method: "POST",
       credentials: "include",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ subject_id: payload.subject_id, context: payload.context, label: payload.label }),
     });
 
   let response = await send();
@@ -100,4 +102,15 @@ export async function saveDatasetCapture(payload: DatasetCaptureRequest): Promis
     throw new Error(`CAPTURE_SAVE_FAILED_${response.status}`);
   }
   return (await response.json()) as DatasetCaptureResponse;
+}
+
+export async function captureRequest(path: string, method = "GET", signal:AbortSignal=AbortSignal.timeout(15000)) {
+  const send = () => fetch(`${apiRoot()}/dataset/captures${path}`, { method, credentials: "include", cache: "no-store",signal });
+  let response = await send();
+  if (response.status === 401 && import.meta.env.DEV) {
+    await openLocalSession(signal);
+    response = await send();
+  }
+  if (!response.ok) throw new Error(`CAPTURE_REQUEST_FAILED_${response.status}`);
+  return response.json();
 }

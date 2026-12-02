@@ -20,7 +20,7 @@ const frame = () => ({
 });
 before(async () => {
   server = await createServer({ root: fileURLToPath(new URL("../", import.meta.url)),
-    server: { middlewareMode: true, hmr: false }, appType: "custom" });
+    server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom" });
   parser = await server.ssrLoadModule("/src/utils/parseTelemetry.ts");
   ({ MetricQuality } = await server.ssrLoadModule("/src/components/MetricQuality.tsx"));
   ({ ImuReadings } = await server.ssrLoadModule("/src/components/ImuReadings.tsx"));

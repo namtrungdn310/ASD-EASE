@@ -5,11 +5,11 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
-let server, eventTime, listAiReportPage, clearAiReports, AiReports, formatDuration, inferReason, PredictionPanel, Dashboard, updateTelemetryStream, resetStreamAiWindow;
+let server, eventTime, listAiReportPage, clearAiReports, getAiEventHistory, AiReports, formatDuration, reportReason, buildEventWindowData, PredictionPanel, Dashboard, updateTelemetryStream, resetStreamAiWindow;
 const workspaceFixture = "__asdWorkspaceNavigationTest";
 before(async () => {
   server = await createServer({ root: fileURLToPath(new URL("../", import.meta.url)),
-    server: { middlewareMode: true, hmr: false }, appType: "custom",
+    server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom",
     plugins: [{ name: "workspace-test-hooks", enforce: "pre",
       resolveId(id) {
         if (id === "../hooks/useLiveTelemetry") return "\0workspace-live-fixture";
@@ -24,14 +24,17 @@ before(async () => {
         if (id === "\0workspace-session-fixture") return 'export function useDeviceSession() { return {session:null,verified:true,error:""}; }';
       } }],
   });
-  ({ eventTime, listAiReportPage, clearAiReports } = await server.ssrLoadModule("/src/api/reports.ts"));
-  ({ AiReports, formatDuration, inferReason } = await server.ssrLoadModule("/src/pages/AiReports.tsx"));
+  ({ eventTime, listAiReportPage, clearAiReports, getAiEventHistory } = await server.ssrLoadModule("/src/api/reports.ts"));
+  ({ AiReports, formatDuration } = await server.ssrLoadModule("/src/pages/AiReports.tsx"));
+  ({ reportReason, buildEventWindowData } = await server.ssrLoadModule("/src/utils/reportHistory.ts"));
   ({ PredictionPanel } = await server.ssrLoadModule("/src/components/PredictionPanel.tsx"));
   ({ Dashboard } = await server.ssrLoadModule("/src/pages/Dashboard.tsx"));
   ({ updateTelemetryStream, resetStreamAiWindow } = await server.ssrLoadModule("/src/utils/telemetryStream.ts"));
 });
 after(async () => { await server?.close(); });
-const event = (id, second, patch = {}) => ({ id, device_id: "ESP-001", session_id: "SESSION-A", state: "ATTENTION",
+const event = (id, second, patch = {}) => ({ id, last_event_id: id, device_id: "ESP-001", session_id: "SESSION-A", state: "ATTENTION",
+  boot_id: "BOOT-A", data_origin: "DEVICE", firmware_version: "test-fw", model_version: "test-model", schema_version: "1.0",
+  end_timestamp_ms: second * 1000, duration_ms: 0, time_basis: "backend_received_at", inference_count: null, history_available: true,
   record_count: 1, reason: null, ended_at: `2026-11-15T00:00:${String(second).padStart(2, "0")}`, probability: .7, timestamp_ms: second * 1000, created_at: `2026-11-15T00:00:${String(second).padStart(2, "0")}`, ...patch });
 
 test("report history treats backend naive times as UTC", () => {
@@ -69,6 +72,17 @@ test("report empty state is honest and current AI panel no longer contains histo
   assert.ok(!current.includes("Lịch sử"));
 });
 
+test('shared reports retain distinct inference counts rather than filtering every row out',async()=>{
+  const original=globalThis.fetch;
+  try{
+    globalThis.fetch=async()=>({ok:true,json:async()=>({total:1,page:1,page_size:10,
+      items:[event(1,12,{record_count:11,inference_count:2})]})});
+    const result=await listAiReportPage('ESP-001',1,new AbortController().signal);
+    assert.equal(result.items.length,1);
+    assert.equal(result.items[0].inference_count,2);
+  }finally{globalThis.fetch=original;}
+});
+
 test("formatDuration formats seconds <= 59 and minutes + seconds > 59", () => {
   assert.equal(formatDuration(0), "0 giây");
   assert.equal(formatDuration(25), "25 giây");
@@ -79,12 +93,148 @@ test("formatDuration formats seconds <= 59 and minutes + seconds > 59", () => {
   assert.equal(formatDuration(135), "2 phút 15 giây");
 });
 
-test("inferReason provides domain-accurate explanation when backend reason is null", () => {
-  assert.equal(inferReason({ reason: "Tùy biến" }), "Tùy biến");
-  assert.equal(inferReason({ reason: null, probability: 0.9 }), "EDA, PPG tăng cao, ACC tĩnh");
-  assert.equal(inferReason({ reason: null, probability: 0.75 }), "EDA, PPG vượt ngưỡng, ACC ổn định");
-  assert.equal(inferReason({ reason: null, probability: 0.58 }), "EDA, PPG dao động, ACC biến thiên");
-  assert.equal(inferReason({ reason: null, probability: 0.4 }), "EDA, PPG, ACC biến thiên");
+test("missing explanation stays unknown regardless of probability", () => {
+  assert.equal(reportReason({ reason: "Tùy biến" }), "Tùy biến");
+  for (const probability of [.4, .58, .75, .99]) assert.equal(reportReason({ reason: null, probability }), "—");
+});
+
+const historyFrame = (timestamp_ms, hr_bpm) => ({
+  schema_version: "1.1", device_id: "ESP-001", session_id: "SESSION-A", timestamp_ms, data_origin: "DEVICE",
+  firmware_version: "test-fw", model_version: "test-model", hr_bpm,
+  gsr: { raw: 1800, delta: null }, movement: { score: null,
+    acceleration: { x: -1, y: 0, z: 9.8 }, angular_velocity: { x: 0, y: 0, z: 0 } },
+  signal_quality: { ppg: .8, gsr: .9, imu: 1 }, prediction: { state: "ATTENTION", probability: .7 },
+});
+const historyResponse = (e, frames = []) => ({ event_id: e.last_event_id, device_id: e.device_id,
+  session_id: e.session_id, boot_id: e.boot_id, data_origin: e.data_origin,
+  firmware_version: e.firmware_version, model_version: e.model_version,
+  window_start_ms: Math.max(0, e.end_timestamp_ms - 60000), window_end_ms: e.end_timestamp_ms,
+  window_kind: "observation_context", model_window_known: false, truncated: false,
+  status: "available", items: frames.map((t, i) => ({ id: i + 1, received_at: "2026-12-02T00:00:00Z", telemetry: t })) });
+
+test('shared history uses the recorded boot to session offset and excludes the window end',async()=>{
+  const original=globalThis.fetch;
+  const e=event(1,12,{timestamp_ms:72000,end_timestamp_ms:72000,schema_version:'1.3'});
+  const frame={...historyFrame(69000,82),schema_version:'1.3',inference:null,
+    signal_quality:{method:'engineering-v2',window_ms:8000,
+      hr:{score:.8,reason:'ok'},gsr:{score:.9,reason:'ok'},
+      acceleration:{score:1,reason:'ok'},rotation:{score:1,reason:'ok'}}};
+  const metadata={sequence:2,evaluated_at_boot_ms:80000,nominal_window_ms:60000,
+    feature_version:'shared-stress-1hz-v1',policy_version:'shared-model-v1',
+    raw_probability:.7,calibrated_probability:null,reason_code:'PARTIAL_EVIDENCE',
+    lifecycle:{version:1,window_seconds:60,next_inference_ms:8000,
+      observed_at_boot_ms:82000,window_end_boot_ms:80000,tier:'NONE'}};
+  let data={...historyResponse(e,[frame]),window_start_ms:10000,window_end_ms:70000,
+    model_window_known:true,window_kind:'model_snapshot_1hz',inference_metadata:metadata};
+  try{
+    globalThis.fetch=async()=>({ok:true,json:async()=>data});
+    assert.equal((await getAiEventHistory(e,new AbortController().signal)).window_end_ms,70000);
+    data={...data,window_end_ms:71000};
+    await assert.rejects(getAiEventHistory(e,new AbortController().signal));
+    data={...data,window_end_ms:70000,items:[{id:1,received_at:'2026-12-02T00:00:00Z',telemetry:{...frame,timestamp_ms:70000}}]};
+    await assert.rejects(getAiEventHistory(e,new AbortController().signal));
+  }finally{globalThis.fetch=original;}
+});
+
+test("report points use only saved device timestamps, keep null HR and mark packet gaps", () => {
+  assert.deepEqual(buildEventWindowData(null).points, []);
+  const e = event(1, 12, { schema_version: "1.1" });
+  const history = historyResponse(e, [historyFrame(1000, 82), historyFrame(2000, null), historyFrame(9000, 84)]);
+  const result = buildEventWindowData(history);
+  assert.deepEqual(result.points.map(p => p.time), [1000, 2000, 2001, 9000]);
+  assert.deepEqual(result.points.map(p => p.hr), [82, null, null, 84]);
+  assert.equal(result.points[2].gsr, null);
+  assert.equal(result.points[0].ax, -1);
+  assert.ok(result.points.every(p => !("hrForecast" in p)));
+  assert.equal(result.windowEndMs, 12000); // Không dùng UTC nhận gói làm OX.
+});
+
+test("history API validates boot, source, model, range and per-sample identity", async () => {
+  const original = globalThis.fetch;
+  const e = event(1, 12, { schema_version: "1.1" });
+  let data = historyResponse(e, [historyFrame(1000, 82), historyFrame(2000, null)]);
+  try {
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url.pathname, "/api/v1/reports/ai/1/history");
+      assert.equal(url.searchParams.get("device_id"), "ESP-001");
+      assert.equal(options.credentials, "include");
+      return { ok: true, json: async () => data };
+    };
+    assert.equal((await getAiEventHistory(e, new AbortController().signal)).items[1].telemetry.hr_bpm, null);
+    for (const patch of [{ boot_id: "BOOT-OTHER" }, { data_origin: "SYNTHETIC" }, { model_version: "different" },
+                         { event_id: 8 }, { window_end_ms: 13000 }]) {
+      data = { ...historyResponse(e), ...patch };
+      await assert.rejects(getAiEventHistory(e, new AbortController().signal));
+    }
+    for (const patch of [{ device_id: "ESP-OTHER" }, { session_id: "OTHER" }, { hr_bpm: "82" },
+                         { timestamp_ms: 15000 }, { model_version: "different" }]) {
+      data = historyResponse(e, [{ ...historyFrame(1000, 82), ...patch }]);
+      await assert.rejects(getAiEventHistory(e, new AbortController().signal));
+    }
+    data = historyResponse(e, [historyFrame(2000, 81), historyFrame(1000, 82)]);
+    await assert.rejects(getAiEventHistory(e, new AbortController().signal));
+  } finally { globalThis.fetch = original; }
+});
+
+test("report ignores a late previous selection and reloads saved history on remount", async () => {
+  const { JSDOM } = await import("jsdom");
+  const { createRoot } = await import("react-dom/client");
+  const dom = new JSDOM('<div id="root"></div>', { url: "http://localhost:5173/#reports" });
+  const saved = new Map();
+  class ResizeObserverFixture {
+    constructor(callback) { this.callback = callback; }
+    observe() { this.callback([{ contentRect: { width: 480, height: 140 } }]); }
+    unobserve() {}
+    disconnect() {}
+  }
+  for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document,
+    HTMLElement: dom.window.HTMLElement, ResizeObserver: ResizeObserverFixture, IS_REACT_ACT_ENVIRONMENT: true })) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  const originalFetch = globalThis.fetch;
+  const a = event(1, 12, { schema_version: "1.1" });
+  const b = event(2, 13, { boot_id: null, model_version: null, firmware_version: null, schema_version: null,
+                         data_origin: "UNKNOWN", history_available: false });
+  let releaseOld, oldSignal, loaded = false, root;
+  globalThis.fetch = async (url, options) => {
+    if (url.pathname === "/api/v1/reports/ai") return { ok: true, json: async () => ({ items: [a, b], total: 2, page: 1, page_size: 10 }) };
+    if (url.pathname.endsWith("/1/history")) {
+      if (!loaded) {
+        oldSignal = options.signal;
+        return new Promise(resolve => { releaseOld = resolve; });
+      }
+      return { ok: true, json: async () => historyResponse(a, [historyFrame(1000, 82), historyFrame(2000, null)]) };
+    }
+    return { ok: true, json: async () => ({ ...historyResponse(b), status: "unavailable" }) };
+  };
+  const container = dom.window.document.getElementById("root");
+  try {
+    root = createRoot(container);
+    await React.act(async () => { root.render(React.createElement(AiReports, { deviceId: "ESP-001" })); });
+    assert.equal(container.querySelectorAll("tbody tr").length, 2);
+    await React.act(async () => container.querySelectorAll("tbody tr")[1].click());
+    assert.equal(oldSignal.aborted, true);
+    assert.ok(container.textContent.includes("Không có dữ liệu đo đã lưu"));
+    await React.act(async () => releaseOld({ ok: true, json: async () => historyResponse(a, [historyFrame(1000, 199)]) }));
+    assert.ok(container.textContent.includes("Không có dữ liệu đo đã lưu"));
+    assert.equal(container.querySelector(".sensor-charts-container"), null);
+    await React.act(async () => root.unmount());
+    loaded = true;
+    root = createRoot(container);
+    await React.act(async () => { root.render(React.createElement(AiReports, { deviceId: "ESP-001" })); });
+    assert.equal(container.querySelectorAll(".report-sensor-chart-card").length, 3);
+    assert.ok(container.querySelector(".recharts-surface"));
+    assert.ok(!container.textContent.includes("Nhịp duy trì"));
+    assert.ok(!container.textContent.includes("PPG tăng cao"));
+  } finally {
+    if (root) await React.act(async () => root.unmount());
+    dom.window.close();
+    globalThis.fetch = originalFetch;
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
+    }
+  }
 });
 
 test("PredictionPanel displays countdown for CALIBRATING (60s) and NORMAL/ATTENTION (10s)", () => {

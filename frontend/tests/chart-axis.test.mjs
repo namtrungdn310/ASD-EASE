@@ -10,7 +10,7 @@ let server, axes, useChartAxis, MetricChart, ImuChart, chartFormat, chartWindow;
 before(async () => {
   server = await createServer({ configFile: false, root: fileURLToPath(new URL("../", import.meta.url)),
     ssr: { noExternal: ["recharts"] },
-    server: { middlewareMode: true, hmr: false }, appType: "custom",
+    server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom",
     plugins: [{ name: "axis-chart-probe", enforce: "pre",
       resolveId(id) { if (id === "recharts") return "\0axis-chart-probe"; },
       load(id) {

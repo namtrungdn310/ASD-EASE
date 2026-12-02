@@ -3,15 +3,15 @@ import { parseTelemetry } from "../utils/parseTelemetry";
 import { getConnectionStatus, resetStreamAiWindow, updateTelemetryStream } from "../utils/telemetryStream";
 import type { TelemetryStream } from "../utils/telemetryStream";
 import { openLocalSession } from "../utils/localSession";
+import { getWsLiveUrl, isLoopbackHostname } from "../api/index";
 import { listDevices, resetDeviceAi } from "../api/devices";
 import { readDevicePreference, rememberDevice } from "../utils/devicePreference";
 
-const WS_URL = import.meta.env.VITE_WS_URL ?? "ws://localhost:8000/api/v1/ws/live";
 const RECONNECT_DELAY_MS = 1500;
 const CONNECT_TIMEOUT_MS = 10000;
 const HEARTBEAT_IDLE_MS = 10000;
 const HEARTBEAT_TIMEOUT_MS = 5000;
-const STATUS_CHECK_INTERVAL_MS = 500;
+const STATUS_CHECK_INTERVAL_MS = 1000;
 const DEVICE_WAIT_TIMEOUT_MS = 15000;
 
 export function useLiveTelemetry(staleTimeoutMs = 5000) {
@@ -94,7 +94,11 @@ export function useLiveTelemetry(staleTimeoutMs = 5000) {
     const connect = async () => {
       if (!active || socket || authRequest) return;
       const id = ++attemptId;
-      const renewSession = attempted && import.meta.env.DEV;
+      const renewSession =
+        attempted &&
+        import.meta.env.DEV &&
+        typeof window !== "undefined" &&
+        isLoopbackHostname(window.location.hostname);
       attempted = true;
       if (renewSession) {
         const request = new AbortController();
@@ -110,7 +114,11 @@ export function useLiveTelemetry(staleTimeoutMs = 5000) {
       }
       if (!active || attemptId !== id) return;
       let current: WebSocket;
-      try { current = new WebSocket(WS_URL); }
+      try {
+        const url = new URL(getWsLiveUrl());
+        url.searchParams.set('device_id', monitoringDeviceId);
+        current = new WebSocket(url.toString());
+      }
       catch { setBackendConnected(false); scheduleReconnect(); return; }
       socket = current;
       const isCurrent = () => active && socket === current;

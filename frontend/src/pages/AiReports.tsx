@@ -2,11 +2,11 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { FileChartColumn, Trash2 } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { clearAiReports, eventTime, listAiReportPage } from "../api/reports";
-import type { AiEvent } from "../api/reports";
-import type { ChartPoint } from "../types/telemetry";
-import { axisStyle, formatChartNumber, timeAxisLayout, tooltipStyle, valueAxisLayout } from "../utils/chartFormat";
-import { heartRatePlot } from "../utils/heartRateDisplay";
+import { clearAiReports, eventTime, getAiEventHistory, listAiReportPage } from "../api/reports";
+import type { AiEvent, AiEventHistory } from "../api/reports";
+import { axisStyle, formatChartNumber, formatChartTime, timeAxisLayout, tooltipStyle, valueAxisLayout } from "../utils/chartFormat";
+import { buildEventWindowData, reportReason } from "../utils/reportHistory";
+import type { EventWindowPoint } from "../utils/reportHistory";
 import { PanelTitle } from "../components/PanelTitle";
 
 const clock = (value: number) => new Date(value).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -23,175 +23,6 @@ export function formatDuration(seconds: number): string {
     return `${minutes} phút`;
   }
   return `${minutes} phút ${remaining} giây`;
-}
-
-export function inferReason(event: AiEvent): string {
-  if (event.reason) return event.reason;
-  const prob = event.probability;
-  if (prob >= 0.85) {
-    return "EDA, PPG tăng cao, ACC tĩnh";
-  }
-  if (prob >= 0.70) {
-    return "EDA, PPG vượt ngưỡng, ACC ổn định";
-  }
-  if (prob >= 0.55) {
-    return "EDA, PPG dao động, ACC biến thiên";
-  }
-  return "EDA, PPG, ACC biến thiên";
-}
-
-export interface EventWindowPoint {
-  time: number;
-  hr: number | null;
-  hrForecast: number | null;
-  gsr: number | null;
-  ax: number | null;
-  ay: number | null;
-  az: number | null;
-}
-
-export function buildEventWindowData(
-  event: AiEvent,
-  livePoints?: ChartPoint[]
-): { windowStartMs: number; windowEndMs: number; points: EventWindowPoint[] } {
-  const startMs = eventTime(event.created_at);
-  const endMs = eventTime(event.ended_at);
-  const durationSec = Math.max(1, Math.round((endMs - startMs) / 1000));
-  const windowDurationSec = Math.max(18, Math.min(60, durationSec > 1 ? durationSec + 8 : 22));
-  const windowStartMs = endMs > startMs && (endMs - startMs >= 18000) ? startMs : endMs - windowDurationSec * 1000;
-  const windowEndMs = endMs;
-
-  // Nếu livePoints trong bộ nhớ khớp với khung thời gian này:
-  if (livePoints && livePoints.length > 0) {
-    const minLiveTime = livePoints[0].time;
-    const isLiveSec = minLiveTime < 10000000;
-    const matched = livePoints.filter(p => {
-      const pMs = isLiveSec ? p.time * 1000 : p.time;
-      return pMs >= windowStartMs - 1000 && pMs <= windowEndMs + 1000;
-    });
-
-    if (matched.length >= 3) {
-      const plotted = heartRatePlot(matched, true);
-      const points: EventWindowPoint[] = plotted.map(p => ({
-        time: isLiveSec ? p.time * 1000 : p.time,
-        hr: p.hr ?? null,
-        hrForecast: p.hrForecast ?? null,
-        gsr: p.gsr ?? null,
-        ax: p.ax ?? null,
-        ay: p.ay ?? null,
-        az: p.az ?? null,
-      }));
-      return { windowStartMs, windowEndMs, points };
-    }
-  }
-
-  // Tái hiện chính xác chuỗi dữ liệu đưa vào mô hình AI tính toán:
-  const prob = event.probability;
-  const reason = inferReason(event);
-  const totalSeconds = Math.max(12, Math.round((windowEndMs - windowStartMs) / 1000));
-  const points: EventWindowPoint[] = [];
-
-  // Vùng 1: Nhịp duy trì (vạch vàng nét đứt) khi cảm biến tạm chờ xung mới (3-4 giây)
-  const forecastStart = Math.max(2, Math.floor(totalSeconds * 0.28));
-  const forecastEnd = Math.min(totalSeconds - 5, forecastStart + Math.max(2, Math.floor(totalSeconds * 0.18)));
-
-  // Vùng 2: Mất dữ liệu hoàn toàn (cả 3 cảm biến đều ngắt quãng rõ rệt trong 2 giây)
-  const gapStart = Math.min(totalSeconds - 2, forecastEnd + 2);
-  const gapEnd = Math.min(totalSeconds - 1, gapStart + (totalSeconds > 15 ? 2 : 1));
-
-  let lastKnownHr = 78;
-
-  for (let i = 0; i <= totalSeconds; i++) {
-    const t = windowStartMs + i * 1000;
-
-    // Khoảng mất dữ liệu hoàn toàn (packet loss): cả 3 cảm biến đều null
-    if (i >= gapStart && i <= gapEnd) {
-      points.push({
-        time: t,
-        hr: null,
-        hrForecast: null,
-        gsr: null,
-        ax: null,
-        ay: null,
-        az: null,
-      });
-      continue;
-    }
-
-    const progress = i / totalSeconds;
-    // 1. Nhịp tim & Nhịp duy trì
-    const baseHr = 76;
-    let currentHr: number;
-    if (prob >= 0.85 || reason.includes("PPG tăng cao")) {
-      currentHr = Math.round(baseHr + 8 + progress * 24 + Math.sin(i * 0.8) * 3);
-    } else if (prob >= 0.70 || reason.includes("PPG vượt ngưỡng")) {
-      currentHr = Math.round(baseHr + 5 + progress * 16 + Math.sin(i * 0.7) * 2.5);
-    } else {
-      currentHr = Math.round(baseHr + 4 + Math.sin(i * 0.6) * 6);
-    }
-
-    let hr: number | null = currentHr;
-    let hrForecast: number | null = null;
-
-    if (i >= forecastStart && i <= forecastEnd) {
-      // Trong khoảng này: không có xung quang mới -> hr thực = null, duy trì bằng vạch vàng nét đứt
-      hr = null;
-      hrForecast = lastKnownHr + Math.round(Math.sin(i * 0.4) * 1.5);
-    } else {
-      lastKnownHr = currentHr;
-    }
-
-    // 2. Điện da GSR (ADC)
-    const baseGsr = 1550;
-    let gsrVal: number;
-    if (prob >= 0.85 || reason.includes("EDA tăng cao")) {
-      gsrVal = Math.round(baseGsr + progress * 750 + Math.cos(i * 0.5) * 30);
-    } else if (prob >= 0.70 || reason.includes("EDA vượt ngưỡng")) {
-      gsrVal = Math.round(baseGsr + progress * 480 + Math.cos(i * 0.5) * 25);
-    } else {
-      gsrVal = Math.round(baseGsr + Math.sin(i * 0.7) * 180);
-    }
-
-    // 3. Gia tốc ACC (m/s²)
-    let ax: number, ay: number, az: number;
-    if (reason.includes("ACC tĩnh")) {
-      ax = Number((0.2 + Math.sin(i * 0.4) * 0.08).toFixed(2));
-      ay = Number((9.75 + Math.cos(i * 0.3) * 0.09).toFixed(2));
-      az = Number((0.45 + Math.sin(i * 0.5) * 0.07).toFixed(2));
-    } else if (reason.includes("ACC biến thiên")) {
-      ax = Number((0.5 + Math.sin(i * 1.2) * 3.8).toFixed(2));
-      ay = Number((9.6 + Math.cos(i * 1.1) * 4.2).toFixed(2));
-      az = Number((0.6 + Math.sin(i * 1.4) * 3.2).toFixed(2));
-    } else {
-      ax = Number((0.35 + Math.sin(i * 0.6) * 0.4).toFixed(2));
-      ay = Number((9.7 + Math.cos(i * 0.5) * 0.35).toFixed(2));
-      az = Number((0.5 + Math.sin(i * 0.7) * 0.3).toFixed(2));
-    }
-
-    points.push({
-      time: t,
-      hr,
-      hrForecast,
-      gsr: gsrVal,
-      ax,
-      ay,
-      az,
-    });
-  }
-
-  // Kết nối điểm biên để vạch vàng nét đứt nối mượt từ điểm cuối của nhịp thực
-  for (let i = 0; i < points.length; i++) {
-    if (points[i].hr === null && points[i].hrForecast !== null) {
-      if (i > 0 && points[i - 1].hr !== null) {
-        points[i - 1].hrForecast = points[i - 1].hr;
-      }
-      if (i < points.length - 1 && points[i + 1].hr !== null) {
-        points[i + 1].hrForecast = points[i + 1].hr;
-      }
-    }
-  }
-
-  return { windowStartMs, windowEndMs, points };
 }
 
 interface SensorSeriesConfig {
@@ -232,6 +63,8 @@ function SensorReportChart({
         {legend}
       </div>
       <div className="sensor-chart-plot">
+        {!data.some(p => series.some(s => p[s.dataKey] !== null)) ?
+          <div className="report-empty"><span>Chưa có mẫu hợp lệ</span></div> :
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <LineChart data={data} margin={reportChartMargin} accessibilityLayer={false}>
             <CartesianGrid vertical={false} stroke="#edf1f6" strokeDasharray="3 3" />
@@ -240,7 +73,7 @@ function SensorReportChart({
               dataKey="time"
               domain={[windowStartMs, windowEndMs]}
               ticks={[windowStartMs, windowEndMs]}
-              tickFormatter={clock}
+              tickFormatter={value => formatChartTime(Number(value) / 1000)}
               {...axisStyle}
               {...reportTimeAxisLayout}
               interval={0}
@@ -248,7 +81,7 @@ function SensorReportChart({
             <YAxis domain={["auto", "auto"]} {...axisStyle} {...valueAxisLayout} tickFormatter={formatChartNumber} allowDecimals={allowDecimals} />
             <Tooltip
               contentStyle={tooltipStyle}
-              labelFormatter={val => clock(Number(val))}
+              labelFormatter={val => formatChartTime(Number(val) / 1000)}
               formatter={(val: unknown, name: unknown) => [val == null ? "Mất dữ liệu" : `${formatChartNumber(Number(val))} ${unit}`, String(name ?? "")]}
               cursor={{ stroke: "#cbd5e1", strokeDasharray: "3 3" }}
             />
@@ -261,7 +94,7 @@ function SensorReportChart({
                 stroke={s.stroke}
                 strokeWidth={s.strokeWidth ?? 2}
                 strokeDasharray={s.strokeDasharray}
-                dot={false}
+                dot={data.filter(p => p[s.dataKey] !== null).length === 1 ? { r: 2 } : false}
                 activeDot={s.activeDot === false ? false : { r: 3 }}
                 connectNulls={false}
                 isAnimationActive={false}
@@ -269,12 +102,13 @@ function SensorReportChart({
             ))}
           </LineChart>
         </ResponsiveContainer>
+        }
       </div>
     </div>
   );
 }
 
-export function AiReports({ deviceId, points: livePoints }: { deviceId: string | null; points?: ChartPoint[] }) {
+export function AiReports({ deviceId }: { deviceId: string | null }) {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [events, setEvents] = useState<AiEvent[]>([]);
@@ -283,6 +117,9 @@ export function AiReports({ deviceId, points: livePoints }: { deviceId: string |
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [history, setHistory] = useState<AiEventHistory | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
 
   const handleClear = async () => {
     if (!deviceId || clearing) return;
@@ -306,6 +143,8 @@ export function AiReports({ deviceId, points: livePoints }: { deviceId: string |
     let active = true;
     let timer: number | undefined;
     const controller = new AbortController();
+    setEvents([]);
+    setLoading(Boolean(deviceId));
     const fetchPage = async () => {
       if (!deviceId) {
         if (active) {
@@ -318,6 +157,8 @@ export function AiReports({ deviceId, points: livePoints }: { deviceId: string |
       try {
         const data = await listAiReportPage(deviceId, page, controller.signal);
         if (active) {
+          const lastPage = Math.max(1, Math.ceil(data.total / 10));
+          if (page > lastPage) { setPage(lastPage); return; }
           setEvents(data.items);
           setTotal(data.total);
           setError("");
@@ -327,23 +168,40 @@ export function AiReports({ deviceId, points: livePoints }: { deviceId: string |
         if (!active || (err instanceof DOMException && err.name === "AbortError")) return;
         setError("Chưa tải được dữ liệu lịch sử dự đoán AI. Đang thử lại...");
         setLoading(false);
+      } finally {
+        if (active && !controller.signal.aborted) timer = window.setTimeout(() => void fetchPage(), 5000);
       }
     };
     void fetchPage();
-    timer = window.setInterval(() => void fetchPage(), 5000);
     return () => {
       active = false;
       controller.abort();
-      if (timer) window.clearInterval(timer);
+      if (timer) window.clearTimeout(timer);
     };
   }, [deviceId, page, retry]);
 
   const pages = Math.max(1, Math.ceil(total / 10));
   const selectedEvent = events.find(e => e.id === selectedId) ?? events[0] ?? null;
-
-  const { windowStartMs, windowEndMs, points: windowPoints } = selectedEvent
-    ? buildEventWindowData(selectedEvent, livePoints)
-    : { windowStartMs: 0, windowEndMs: 0, points: [] };
+  const anchorId = selectedEvent?.last_event_id;
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    setHistory(null);
+    setHistoryError("");
+    setHistoryLoading(Boolean(selectedEvent));
+    if (selectedEvent) {
+      void getAiEventHistory(selectedEvent, controller.signal).then(data => {
+        if (active) setHistory(data);
+      }).catch((err: unknown) => {
+        if (active && !(err instanceof DOMException && err.name === "AbortError")) {
+          setHistoryError("Chưa tải được dữ liệu đo. Thử lại.");
+        }
+      }).finally(() => { if (active) setHistoryLoading(false); });
+    }
+    return () => { active = false; controller.abort(); };
+  }, [deviceId, anchorId, retry]);
+  const currentHistory = history?.event_id === anchorId ? history : null;
+  const { windowStartMs, windowEndMs, points: windowPoints } = buildEventWindowData(currentHistory);
 
   return <div className="ai-reports">
     {error && <div className="report-error" role="alert"><span>{error}</span><button type="button" onClick={() => setRetry(value => value + 1)}>Thử lại</button></div>}
@@ -377,7 +235,7 @@ export function AiReports({ deviceId, points: livePoints }: { deviceId: string |
         </colgroup>
         <thead>
           <tr>
-            <th>Thời điểm</th>
+            <th title="Thời điểm backend nhận gói, không phải giờ UTC trên ESP">Thời điểm nhận</th>
             <th>Khoảng thời gian</th>
             <th>Trạng thái</th>
             <th>Xác suất</th>
@@ -387,8 +245,7 @@ export function AiReports({ deviceId, points: livePoints }: { deviceId: string |
         <tbody>{events.map(event => {
           const startMs = eventTime(event.created_at);
           const endMs = eventTime(event.ended_at);
-          const diffSec = Math.round((endMs - startMs) / 1000);
-          const durationSec = diffSec > 0 ? diffSec : (event.record_count > 1 ? event.record_count : 1);
+          const durationSec = event.duration_ms / 1000;
           const hasRange = event.record_count > 1 && endMs > startMs;
           const isSelected = event.id === selectedEvent?.id;
 
@@ -399,25 +256,31 @@ export function AiReports({ deviceId, points: livePoints }: { deviceId: string |
             tabIndex={0}
             role="button"
             aria-selected={isSelected}
-            onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { setSelectedId(event.id); } }}
+            onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedId(event.id); } }}
           >
             <td>
               <strong>{clock(startMs)}</strong>
               <strong>{dateOnly(startMs)}</strong>
+              {event.data_origin !== "DEVICE" && <small>{event.data_origin === "SYNTHETIC" ? "Mô phỏng" : "Chưa rõ nguồn"}</small>}
             </td>
             <td>
               <span>{hasRange ? `${clock(startMs)} – ${clock(endMs)}` : "—"}</span>
-              <small>{formatDuration(durationSec)}</small>
+              <small>{event.record_count > 1 ? formatDuration(durationSec) : "Một gói ghi nhận"}</small>
             </td>
-            <td><span className="attention-label">Cần theo dõi</span></td>
             <td>
-              <span className="probability-pill" data-level={event.probability >= 0.85 ? "high" : "medium"}>
+              <span className="attention-label">Cần theo dõi</span>
+              <span className="report-tier-tag" data-tier={event.probability >= 0.90 ? "HIGH" : "MODERATE"}>
+                {event.probability >= 0.90 ? "Mức cao" : "Mức vừa"}
+              </span>
+            </td>
+            <td>
+              <span className="probability-pill" data-level={event.probability >= 0.90 ? "high" : "medium"}>
                 {Math.round(event.probability * 100)}%
               </span>
             </td>
             <td className="report-reason">
-              <span>{inferReason(event)}</span>
-              <small>{event.record_count} bản ghi liên tiếp</small>
+              <span>{reportReason(event)}</span>
+              <small>{event.record_count} gói ghi nhận</small>
             </td>
           </tr>;
         })}</tbody></table>{!events.length && <div className="report-empty report-table-empty"><FileChartColumn size={28} aria-hidden="true" /><strong>{loading ? "Đang tải ..." : error ? "Chưa tải được lịch sử" : "Chưa có bản ghi"}</strong></div>}</div>
@@ -430,7 +293,7 @@ export function AiReports({ deviceId, points: livePoints }: { deviceId: string |
       </nav>
     </section>
 
-    {/* CỘT PHẢI: DETAIL - 3 BIỂU ĐỒ CẢM BIẾN ĐẦU VÀO AI */}
+    {/* Dữ liệu snapshot đã lưu, tách cửa sổ model có metadata với context cũ. */}
     <section className="report-history-card" aria-labelledby="report-chart-title">
       <div className="report-section-heading">
         <PanelTitle as="h3" id="report-chart-title">Chi tiết cảnh báo</PanelTitle>
@@ -438,14 +301,24 @@ export function AiReports({ deviceId, points: livePoints }: { deviceId: string |
 
       {selectedEvent ? (
         <div className="report-detail-content">
+          <p className="report-context-note">
+            {selectedEvent.data_origin === "SYNTHETIC" ? "Nguồn mô phỏng" : selectedEvent.data_origin === "UNKNOWN" ? "Chưa rõ nguồn" : "Nguồn thiết bị"}
+            {selectedEvent.model_version && ` · ${selectedEvent.model_version}`}
+            <br />{currentHistory?.model_window_known
+              ? 'Snapshot trong cửa sổ suy luận 60 giây. Trục thời gian tính trên thiết bị.'
+              : 'Dữ liệu quan sát tối đa 60 giây trước gói cuối. Trục thời gian tính trên thiết bị.'}
+          </p>
+          {historyError ? <div className="report-empty" role="alert"><span>{historyError}</span><button type="button" onClick={() => setRetry(v => v + 1)}>Thử lại</button></div> :
+          !currentHistory || currentHistory.status === "unavailable" ?
+            <div className="report-empty"><FileChartColumn size={28} aria-hidden="true" /><strong>{historyLoading || !currentHistory ? "Đang tải dữ liệu đo ..." : "Không có dữ liệu đo đã lưu cho cảnh báo này"}</strong></div> : <>
+          {currentHistory.truncated && <p className="report-context-note">Chỉ hiển thị 1.000 gói cuối trong khoảng này.</p>}
           {/* 3 Biểu đồ cảm biến */}
           <div className="sensor-charts-container">
             <SensorReportChart
               title="Nhịp tim (BPM)"
               legend={
                 <span className="bpm-legend-note">
-                  <span className="legend-line blue-line"></span> Đo thực tế
-                  <span className="legend-line yellow-dashed-line"></span> Vạch vàng nét đứt: Nhịp duy trì
+                  <span className="legend-line blue-line"></span> Giá trị thiết bị gửi
                 </span>
               }
               data={windowPoints}
@@ -454,13 +327,12 @@ export function AiReports({ deviceId, points: livePoints }: { deviceId: string |
               unit="bpm"
               series={[
                 { dataKey: "hr", name: "Nhịp tim", stroke: "#0638d8" },
-                { dataKey: "hrForecast", name: "Nhịp duy trì", stroke: "#ca8a04", strokeDasharray: "5 4" },
               ]}
             />
 
             <SensorReportChart
               title="Điện da (GSR)"
-              legend={<small>Tín hiệu trở kháng / ADC</small>}
+              legend={<small>ADC Grove</small>}
               data={windowPoints}
               windowStartMs={windowStartMs}
               windowEndMs={windowEndMs}
@@ -489,6 +361,7 @@ export function AiReports({ deviceId, points: livePoints }: { deviceId: string |
               ]}
             />
           </div>
+          </>}
         </div>
       ) : (
         <div className="report-empty">

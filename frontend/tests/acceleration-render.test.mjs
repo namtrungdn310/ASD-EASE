@@ -36,7 +36,7 @@ test("actual Recharts SVG fits three strips into the measured 200px container", 
   let server, root;
   try {
     server = await createServer({ configFile: false, root: fileURLToPath(new URL("../", import.meta.url)),
-      server: { middlewareMode: true, hmr: false }, appType: "custom" });
+      server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom" });
     const { ImuChart } = await server.ssrLoadModule("/src/components/ImuChart.tsx");
     const { MetricChart } = await server.ssrLoadModule("/src/components/MetricChart.tsx");
     const data = Array.from({ length: 20 }, (_, i) => ({ time: i, hr: null, gsr: null, movement: null,

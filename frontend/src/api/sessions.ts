@@ -39,14 +39,15 @@ export function parseDeviceSession(value: unknown): DeviceSession {
   return row as unknown as DeviceSession;
 }
 
-async function request(signal: AbortSignal): Promise<unknown> {
+async function request(signal: AbortSignal, deviceId?: string): Promise<unknown> {
   const timeout = new AbortController();
   const abort = () => timeout.abort();
   signal.addEventListener("abort", abort, { once: true });
   if (signal.aborted) abort();
   const timer = window.setTimeout(abort, 8000);
   try {
-    const send = () => fetch(sessionsUrl, {
+    const url = deviceId ? `${sessionsUrl}?device_id=${encodeURIComponent(deviceId)}` : sessionsUrl;
+    const send = () => fetch(url, {
       method: "GET", credentials: "include", cache: "no-store", signal: timeout.signal,
     });
     let response = await send();
@@ -64,8 +65,8 @@ async function request(signal: AbortSignal): Promise<unknown> {
   }
 }
 
-export async function listDeviceSessions(signal: AbortSignal): Promise<DeviceSession[]> {
-  const result = await request(signal);
+export async function listDeviceSessions(signal: AbortSignal, deviceId?: string): Promise<DeviceSession[]> {
+  const result = await request(signal, deviceId);
   if (!Array.isArray(result)) throw new SessionApiError("INVALID_RESPONSE");
   return result.map(parseDeviceSession);
 }

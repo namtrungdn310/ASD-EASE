@@ -10,6 +10,26 @@ function isAxisVector(value: unknown): boolean {
     isFiniteNumber(value.x) && isFiniteNumber(value.y) && isFiniteNumber(value.z));
 }
 
+function isInference(value: unknown): boolean {
+  if(value===null) return true;
+  if(!isRecord(value) || ![8,9].includes(Object.keys(value).length)) return false;
+  if(Object.keys(value).some(k=>!['sequence','evaluated_at_boot_ms','nominal_window_ms','feature_version','policy_version','raw_probability','calibrated_probability','reason_code','lifecycle'].includes(k)))return false;
+  const life=value.lifecycle;
+  if(life!=null && (!isRecord(life) || Object.keys(life).length!==6 || life.version!==1 ||
+    !Number.isSafeInteger(life.window_seconds) || Number(life.window_seconds)<0 || Number(life.window_seconds)>60 ||
+    !Number.isSafeInteger(life.next_inference_ms) || Number(life.next_inference_ms)<0 || Number(life.next_inference_ms)>60000 ||
+    !Number.isSafeInteger(life.observed_at_boot_ms) || Number(life.observed_at_boot_ms)<0 ||
+    !Number.isSafeInteger(life.window_end_boot_ms) || Number(life.window_end_boot_ms)<0 || Number(life.window_end_boot_ms)>Number(life.observed_at_boot_ms) ||
+    !['NONE','MODERATE','HIGH'].includes(String(life.tier))))return false;
+  return Number.isSafeInteger(value.sequence) && Number(value.sequence)>=(life?0:1) &&
+    Number.isSafeInteger(value.evaluated_at_boot_ms) && Number(value.evaluated_at_boot_ms)>=0 &&
+    value.nominal_window_ms===60000 && ['edge-features-v1','shared-stress-1hz-v1'].includes(String(value.feature_version)) &&
+    ['edge-policy-v1','shared-model-v1'].includes(String(value.policy_version)) &&
+    (value.feature_version==='edge-features-v1'?value.policy_version==='edge-policy-v1':value.policy_version==='shared-model-v1') &&
+    [value.raw_probability,value.calibrated_probability].every(v=>v===null||isNumberInRange(v,0,1)) &&
+    ['NONE','INSUFFICIENT_HR','REPEATED_IMPACT','QUIET_HAND_GUARD','MULTISENSOR_EVIDENCE','PARTIAL_EVIDENCE'].includes(String(value.reason_code));
+}
+
 function isMetricQuality(value: Record<string, unknown>): boolean {
   if (Object.keys(value).length !== 6 || !["engineering-v1", "engineering-v2"].includes(String(value.method)) || value.window_ms !== 8000) return false;
   return ["hr", "gsr", "acceleration", "rotation"].every(key => {
@@ -45,9 +65,10 @@ export function isTelemetry(value: unknown): value is Telemetry {
   }
 
   return (
+    (value.schema_version==='1.3' ? isInference(value.inference) : value.inference==null) &&
     (
       (value.schema_version === "1.0" && !("acceleration" in movement) && !("angular_velocity" in movement)) ||
-      ((value.schema_version === "1.1" || value.schema_version === "1.2") && isAxisVector(movement.acceleration) && isAxisVector(movement.angular_velocity))
+      ((value.schema_version === "1.1" || (value.schema_version === "1.2" || value.schema_version === "1.3")) && isAxisVector(movement.acceleration) && isAxisVector(movement.angular_velocity))
     ) &&
     typeof value.device_id === "string" &&
     value.device_id.length > 0 &&
@@ -81,7 +102,7 @@ export function isTelemetry(value: unknown): value is Telemetry {
       movement.score === null ||
       isNumberInRange(movement.score, 0, 1)
     ) &&
-    (value.schema_version === "1.2" ? isMetricQuality(quality) :
+    ((value.schema_version === "1.2" || value.schema_version === "1.3") ? isMetricQuality(quality) :
       Object.keys(quality).length === 3 && isNumberInRange(quality.ppg, 0, 1) &&
       isNumberInRange(quality.gsr, 0, 1) && isNumberInRange(quality.imu, 0, 1)) &&
     (
