@@ -1,5 +1,11 @@
 # Chạy local: mở web trước, kết nối thiết bị khi cần
 
+**Cập nhật 03/12/2026:** nguồn firmware shared32 mới là0.5.2, lifecycle3/policy `shared-alert-v2`. Xem [hợp đồng hiện hành](../contracts/MEASUREMENT_LIFECYCLE_V3.md) và [nhật ký triển khai/kiểm tra](../SYSTEM_LIFECYCLE_EXECUTION.md). Bản đã nạp trên board phải được kiểm riêng; không suy từ phiên bản source.
+
+Launcher đồng bộ thêm token raw DEVICE và cổng HTTP LAN8003 vào header local. Không đổi Wi-Fi người dùng đã nhập, không đưa secret vào Git, không tự nạp ESP. Khi chạy firmware mới, raw đi HTTP riêng; dữ liệu Dashboard tiếp tục MQTT→backend→WebSocket. Cổng browser/API loopback8002 giữ nguyên. Nếu chặn bởi Windows Firewall, chỉ cho phép TCP8003 trên mạng Private/phạm vi LAN cần dùng; không tắt toàn bộ tường lửa.
+
+Nút **Đối tượng** cho chọn/nhập mã người đeo và bắt đầu người mới; thao tác chờ ACK ESP. Gán nhãn lượt đã thu là bước riêng, có thể gán toàn lượt hoặc theo các khoảng thời gian. Không lấy dự đoán AI làm nhãn tự động.
+
 `npm run dev` chỉ chuẩn bị broker/backend và mở Dashboard. ESP không cần cắm USB để mở trang. Trên web, chọn thiết bị đã đăng ký rồi bấm **Kết nối**; trạng thái chỉ chuyển thành **Đã kết nối** sau khi Dashboard nhận telemetry DEVICE mới của đúng thiết bị. Nếu quá15giây chưa có gói, trang báo nguyên nhân cần kiểm tra và cho phép thử lại.
 
 **Ngắt kết nối** dừng riêng luồng theo dõi của trang này. Nó không gửi lệnh tới ESP, không ngắt Wi-Fi/MQTT và không dừng phiên tự động trên backend. Phiên vẫn được backend tạo/tiếp tục khi ESP đồng bộ như trước.

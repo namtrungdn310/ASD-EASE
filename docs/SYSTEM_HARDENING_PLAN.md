@@ -1,5 +1,7 @@
 # Kế hoạch rà soát và hoàn thiện toàn hệ thống ASD-EASE
 
+> Cập nhật03/12/2026: sau rà soát tích hợp, Trung chốt lại ngưỡng hysteresis, hai kết quả AI cách10s và yêu cầu xử lý kĩ timer60s/5s. Xem [kế hoạch nối lại toàn luồng](SYSTEM_LIFECYCLE_RECONCILIATION_PLAN.md) và [nhật ký triển khai](SYSTEM_LIFECYCLE_EXECUTION.md). Các quyết định tương ứng trong kế hoạch mới được ưu tiên; bằng chứng lịch sử dưới đây giữ nguyên bối cảnh.
+
 Ngày lập: **02/12/2026**, giờ Việt Nam. **Trung đã duyệt triển khai toàn bộ nhóm ngày03/12/2026.** Kết quả thực hiện, bản đã nạp và những kiểm tra chưa đủ bằng chứng được cập nhật tại [nhật ký triển khai](SYSTEM_HARDENING_EXECUTION.md). Các số baseline và phát hiện bên dưới giữ bối cảnh lúc lập kế hoạch.
 
 ## 1. Phạm vi và quyết định phải giữ
