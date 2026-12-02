@@ -9,7 +9,14 @@ import {
 } from "../api/datasetCapture";
 import type { PendingDatasetCapture } from "../hooks/useDatasetCapture";
 
-const DEFAULT_SUBJECT_PRESETS = ["REAL_P01", "REAL_P02", "REAL_P03"];
+const INITIAL_REAL_SUBJECT_PRESETS = ["REAL_P01", "REAL_P02", "REAL_P03"];
+const SCHOOL_SUBJECT_PRESETS = Array.from({ length: 50 }, (_, index) =>
+  `THCS_HO_NGHINH_${String(index + 1).padStart(3, "0")}`,
+);
+export const DEFAULT_SUBJECT_PRESETS = [
+  ...INITIAL_REAL_SUBJECT_PRESETS,
+  ...SCHOOL_SUBJECT_PRESETS,
+];
 
 const CONTEXT_OPTIONS: Record<0 | 1, Array<{ value: CaptureContext; label: string }>> = {
   0: [
@@ -40,12 +47,14 @@ export function DataLabelModal({
   onSave = saveDatasetCapture,
   onLoadSummary = fetchDatasetCaptureSummary,
   initialSummary = null,
+  previewOnly = false,
 }: {
   capture: PendingDatasetCapture;
   onClose: () => void;
   onSave?: (payload: DatasetCaptureRequest) => Promise<DatasetCaptureResponse>;
   onLoadSummary?: () => Promise<DatasetCaptureSummary>;
   initialSummary?: DatasetCaptureSummary | null;
+  previewOnly?: boolean;
 }) {
   const [label, setLabel] = useState<0 | 1>(0);
   const [context, setContext] = useState<CaptureContext>("rest");
@@ -79,7 +88,11 @@ export function DataLabelModal({
   const totalSamplesBefore = summary ? summary.total_samples_before : 0;
   const subjectPresets = Array.from(
     new Set([...(summary?.known_subject_ids ?? []), ...DEFAULT_SUBJECT_PRESETS]),
-  ).slice(0, 5);
+  );
+  const realSubjectPresets = subjectPresets.filter(preset => !preset.startsWith("THCS_HO_NGHINH_"));
+  const schoolSubjectPresets = subjectPresets.filter(preset => preset.startsWith("THCS_HO_NGHINH_"));
+  const sanitizedSubject = sanitizeSubjectId(subjectId);
+  const selectValue = subjectPresets.includes(sanitizedSubject) ? sanitizedSubject : "";
 
   const handleLabelChange = (nextLabel: 0 | 1) => {
     setLabel(nextLabel);
@@ -87,7 +100,7 @@ export function DataLabelModal({
   };
 
   const handleSubmit = async () => {
-    if (saving) return;
+    if (previewOnly || saving) return;
     const cleanedSubject = sanitizeSubjectId(subjectId) || "REAL_P01";
     setSaving(true);
     setError(null);
@@ -114,10 +127,12 @@ export function DataLabelModal({
       <div className="capture-modal-card">
         <div className="capture-modal-header">
           <h2 id="capture-modal-title" className="capture-modal-title">Gán nhãn dữ liệu vừa thu</h2>
-          <span className="capture-batch-badge">Đợt {currentBatch}</span>
+          <span className="capture-batch-badge">{previewOnly ? "Xem trước" : `Đợt ${currentBatch}`}</span>
         </div>
         <p className="capture-modal-subtitle">
-          Đã tự động loại bỏ 60 giây hiệu chuẩn đầu tiên để đảm bảo tín hiệu ổn định.
+          {previewOnly
+            ? "Chế độ xem trước offline (chưa kết nối ESP32 — dùng để kiểm tra danh sách đối tượng & biểu mẫu gán nhãn)."
+            : "Đã tự động loại bỏ 60 giây hiệu chuẩn đầu tiên để đảm bảo tín hiệu ổn định."}
         </p>
 
         <dl className="capture-modal-stats">
@@ -178,7 +193,32 @@ export function DataLabelModal({
         </div>
 
         <div className="capture-modal-field">
-          <label htmlFor="capture-subject-input">Người đeo (Subject ID)</label>
+          <label htmlFor="capture-subject-input">Người đeo (Subject ID) · {subjectPresets.length} đối tượng</label>
+          <select
+            id="capture-subject-select"
+            aria-label="Chọn đối tượng có sẵn"
+            value={selectValue}
+            disabled={saving || savedResult !== null}
+            onChange={event => {
+              if (!event.target.value) return;
+              setSubjectTouched(true);
+              setSubjectId(event.target.value);
+            }}
+          >
+            {!selectValue && sanitizedSubject && (
+              <option value="">Tùy chỉnh: {sanitizedSubject}</option>
+            )}
+            <optgroup label={`Đối tượng thực tế (${realSubjectPresets.length})`}>
+              {realSubjectPresets.map(preset => (
+                <option key={preset} value={preset}>{preset}</option>
+              ))}
+            </optgroup>
+            <optgroup label={`THCS Hồ Nghinh (${schoolSubjectPresets.length})`}>
+              {schoolSubjectPresets.map(preset => (
+                <option key={preset} value={preset}>{preset}</option>
+              ))}
+            </optgroup>
+          </select>
           <input
             id="capture-subject-input"
             type="text"
@@ -197,7 +237,7 @@ export function DataLabelModal({
                 key={preset}
                 type="button"
                 className="capture-subject-chip"
-                data-active={sanitizeSubjectId(subjectId) === preset}
+                data-active={sanitizedSubject === preset}
                 disabled={saving || savedResult !== null}
                 onClick={() => {
                   setSubjectTouched(true);
@@ -219,12 +259,13 @@ export function DataLabelModal({
 
         <div className="capture-modal-actions">
           <button type="button" className="capture-btn-secondary" disabled={saving} onClick={onClose}>
-            Bỏ qua
+            {previewOnly ? "Đóng" : "Bỏ qua"}
           </button>
           <button
             type="button"
             className="capture-btn-primary"
-            disabled={saving || savedResult !== null}
+            disabled={previewOnly || saving || savedResult !== null}
+            title={previewOnly ? "Cần thu dữ liệu thực tế từ ESP32 để lưu batch" : undefined}
             onClick={handleSubmit}
           >
             {saving ? "Đang lưu..." : savedResult ? "Đã lưu" : "Lưu dữ liệu"}

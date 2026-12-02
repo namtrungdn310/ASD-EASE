@@ -287,7 +287,7 @@ void networkTask(void*) {
           if (!ok) { connectionFailed = true; break; }
         }
         if (now >= nextTelemetry) {
-          // Một snapshot mới nhất, chỉ gửi sau khi backend đồng bộ/xác nhận.
+          // Chỉ gửi snapshot sau khi backend đồng bộ/xác nhận.
           // Không gửi ngoài phiên để lách START/ACK khi protocol từ chối.
           if (xQueueReceive(snapshotQueue, &snapshot, 0) == pdTRUE) {
             // Sensing có thể cập nhật queue sau đầu vòng worker. Đọc đồng hồ
@@ -300,6 +300,7 @@ void networkTask(void*) {
               portEXIT_CRITICAL(&statsMux);
             }
           }
+
           nextTelemetry = now + 1000;
         }
       }

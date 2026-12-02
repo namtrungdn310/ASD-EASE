@@ -81,16 +81,26 @@ def _linear_slope(values: list[float], dt_s: float = 1.0) -> float:
     return (num / den) if den > 1e-12 else 0.0
 
 
-def _adc_series_to_eda_us(raw_adcs: list[float]) -> list[float]:
+def _adc_series_to_eda_us(
+    raw_adcs: list[float],
+    adc_baseline: float | None = None,
+) -> list[float]:
     """Quy đổi chuỗi GSR ADC thô về miền µS quanh nền cá nhân đồng nhất với edge_ai_inference.h."""
     if not raw_adcs:
         return [WESAD_NEUTRAL_EDA_US]
-    init_n = min(len(raw_adcs), 15)
-    baseline = max(150.0, sum(raw_adcs[:init_n]) / init_n)
+    if adc_baseline is None:
+        init_n = min(len(raw_adcs), 20)
+        baseline = max(150.0, sum(raw_adcs[:init_n]) / init_n)
+        dynamic_baseline = True
+    else:
+        baseline = max(150.0, float(adc_baseline))
+        dynamic_baseline = False
     fast = raw_adcs[0]
     out: list[float] = []
-    for adc in raw_adcs:
+    for idx, adc in enumerate(raw_adcs):
         fast = 0.25 * adc + 0.75 * fast
+        if dynamic_baseline and idx >= 20 and abs(adc - baseline) <= 0.22 * baseline:
+            baseline = 0.9985 * baseline + 0.0015 * adc
         rel_shift = abs(fast - baseline) / baseline
         tonic_shift = min(2.20, rel_shift * 3.2)
         phasic_jitter = min(1.50, (abs(adc - fast) / baseline) * 4.0)
@@ -99,13 +109,7 @@ def _adc_series_to_eda_us(raw_adcs: list[float]) -> list[float]:
     return out
 
 
-def extract_window_features(samples: list[dict[str, Any]]) -> dict[str, float]:
-    """Trích xuất đúng 36 đặc trưng (EDA, ACC, HR) từ danh sách mẫu 1 Hz của một cửa sổ."""
-    n = len(samples)
-    duration_s = max(1.0, float(n))
-    duration_scale = 60.0 / duration_s
-
-    # --- 1. EDA (14 đặc trưng) ---
+def _extract_raw_adc_series(samples: list[dict[str, Any]]) -> list[float]:
     raw_adcs: list[float] = []
     last_adc = 1800.0
     for s in samples:
@@ -113,7 +117,23 @@ def extract_window_features(samples: list[dict[str, Any]]) -> dict[str, float]:
         if isinstance(val, (int, float)) and math.isfinite(val) and 0 < val < 4095:
             last_adc = float(val)
         raw_adcs.append(last_adc)
-    eda = _adc_series_to_eda_us(raw_adcs)
+    return raw_adcs
+
+
+def extract_window_features(
+    samples: list[dict[str, Any]],
+    precomputed_eda: list[float] | None = None,
+) -> dict[str, float]:
+    """Trích xuất đúng 36 đặc trưng (EDA, ACC, HR) từ danh sách mẫu 1 Hz của một cửa sổ."""
+    n = len(samples)
+    duration_s = max(1.0, float(n))
+    duration_scale = 60.0 / duration_s
+
+    # --- 1. EDA (14 đặc trưng) ---
+    if precomputed_eda is not None and len(precomputed_eda) == n:
+        eda = list(precomputed_eda)
+    else:
+        eda = _adc_series_to_eda_us(_extract_raw_adc_series(samples))
     eda_mean, eda_std = _mean_std(eda)
     eda_min = min(eda)
     eda_max = max(eda)
@@ -163,7 +183,8 @@ def extract_window_features(samples: list[dict[str, Any]]) -> dict[str, float]:
     acc_norm_max = max(norm_list)
     acc_norm_ptp = acc_norm_max - acc_norm_min
     acc_norm_energy = sum(v * v for v in norm_list) / n
-    acc_motion_intensity = sum(abs(v - acc_norm_mean) for v in norm_list) / n
+    # Khớp edge_ai_inference.h: tỉ lệ mẫu có biến động |norm - mean| > 0.50 m/s^2 (miền [0, 1])
+    acc_motion_intensity = sum(1.0 for v in norm_list if abs(v - acc_norm_mean) > 0.50) / n
     acc_x_mean, acc_x_std = _mean_std(ax_list)
     acc_y_mean, acc_y_std = _mean_std(ay_list)
     acc_z_mean, acc_z_std = _mean_std(az_list)
@@ -268,14 +289,18 @@ def save_labeled_capture(
     end_ms = int(ordered[-1]["timestamp_ms"])
     duration_seconds = max(1, int(round((end_ms - start_ms) / 1000.0)) + 1)
 
-    windows: list[list[dict[str, Any]]] = []
+    batch_eda_series = _adc_series_to_eda_us(_extract_raw_adc_series(ordered))
+
+    window_slices: list[tuple[int, int]] = []
     if n >= 60:
         for idx in range(0, n - 59, 10):
-            windows.append(ordered[idx : idx + 60])
+            window_slices.append((idx, idx + 60))
         if (n - 60) % 10 != 0:
-            windows.append(ordered[n - 60 : n])
+            window_slices.append((n - 60, n))
     else:
-        windows.append(ordered)
+        window_slices.append((0, n))
+
+    windows = [ordered[lo:hi] for lo, hi in window_slices]
 
     output_dir.mkdir(parents=True, exist_ok=True)
     csv_path = output_dir / "device_dataset.csv"
@@ -292,8 +317,9 @@ def save_labeled_capture(
         writer = csv.DictWriter(handle, fieldnames=DATASET_COLUMNS)
         if write_header:
             writer.writeheader()
-        for win in windows:
-            feats = extract_window_features(win)
+        for lo, hi in window_slices:
+            win = ordered[lo:hi]
+            feats = extract_window_features(win, precomputed_eda=batch_eda_series[lo:hi])
             row = {
                 "subject_id": resolved_subject_id,
                 "window_start_ms": int(win[0]["timestamp_ms"]),

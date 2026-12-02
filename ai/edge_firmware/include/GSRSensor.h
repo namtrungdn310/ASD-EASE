@@ -3,6 +3,7 @@
 #include "processing/measurement_quality.h"
 #include "EMA.h"
 #include "processing/sensor_math.h"
+#include <array>
 #include <esp_adc_cal.h>
 
 // =============================================================================
@@ -52,7 +53,13 @@ class GSRSensor {
   esp_adc_cal_characteristics_t adcCalibration_{};
   bool voltageCalibrated_ = false;
 
-  // Bộ lọc EMA chống rung nhiễu ADC và độ dẫn
+  // Bộ lọc EMA & Trung vị 5 mẫu chống nhiễu ADC răng cưa và độ dẫn
+  static constexpr size_t kAdcMedianWindow = 5;
+  std::array<uint16_t, kAdcMedianWindow> adcMedianBuf_{};
+  size_t        adcMedianHead_       = 0;
+  size_t        adcMedianCount_      = 0;
+  float         adcEma_              = 0.0f;
+  bool          adcEmaInitialized_   = false;
   EMA           voltageFilter_{GSR_EMA_ALPHA_VOLTAGE};
   EMA           conductanceFilter_{GSR_EMA_ALPHA_CONDUCTANCE};
 };

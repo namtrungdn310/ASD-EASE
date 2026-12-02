@@ -11,6 +11,12 @@
 #include "MPU6050Sensor.h"
 #include "model_config.h"
 #include "model_generated.h"
+#if ASD_ENABLE_DEVICE_HYBRID
+#include "model_generated_real_p01_v1.h"
+#define ASD_ACTIVE_MODEL_VERSION HYBRID_MODEL_VERSION
+#else
+#define ASD_ACTIVE_MODEL_VERSION MODEL_VERSION
+#endif
 
 namespace asd {
 
@@ -33,7 +39,7 @@ class EdgeAiInference {
     float logit = 0.0f;
     uint8_t windowSeconds = 0;
     const char* state = "UNCERTAIN";
-    const char* modelVersion = EDGE_MODEL_AVAILABLE ? MODEL_VERSION : "none";
+    const char* modelVersion = EDGE_MODEL_AVAILABLE ? ASD_ACTIVE_MODEL_VERSION : "none";
     float rawProbability = -1.0f;
     float edaBaselineUs = 1.9574f;
     float restingHrBpm = 75.0f;
@@ -79,7 +85,7 @@ class EdgeAiInference {
     }
 
     result_.available = true;
-    result_.modelVersion = MODEL_VERSION;
+    result_.modelVersion = ASD_ACTIVE_MODEL_VERSION;
     impacts30s_ = impacts30s;
     result_.impacts30s = impacts30s;
 
@@ -544,10 +550,14 @@ class EdgeAiInference {
             ? std::max(0.0f, std::min(1.0f, (0.88f - vasoRatio) / 0.38f))
             : 0.0f;
 
-    // Lớp 1: Hiệu chuẩn nhiệt độ logit (Temperature Scaling) tránh bão hòa 99% sớm
+    // Lớp 1: Hiệu chuẩn nhiệt độ logit & kết hợp Hybrid (nền WESAD V1 + nhánh thực tế)
+#if ASD_ENABLE_DEVICE_HYBRID
+    const float zCal = std::max(-16.0f, std::min(16.0f, hybrid_compute_logit(logit, features)));
+#else
     constexpr float kLogitOffset = 0.50f;
     constexpr float kLogitTemp   = 2.50f;
     const float zCal = std::max(-16.0f, std::min(16.0f, (logit - kLogitOffset) / kLogitTemp));
+#endif
     const float calProb = 1.0f / (1.0f + std::exp(-zCal));
 
     // Lớp 2: Cổng sinh lý đa kênh kết hợp Gyroscope + HRV + Co mạch PPG
