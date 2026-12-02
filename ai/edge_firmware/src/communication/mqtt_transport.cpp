@@ -16,6 +16,7 @@ QueueHandle_t snapshotQueue = nullptr, inbox = nullptr, published = nullptr, sub
 TaskHandle_t worker = nullptr;
 esp_mqtt_client_handle_t client = nullptr;
 std::atomic<bool> connected{false}, connectionFailed{false}, aiResetRequested{false};
+std::atomic<bool> aiResetCompleted{false};
 std::atomic<int> fatalReason{0}, lastTransportError{0};
 std::atomic<int> lastMqttErrorType{0}, lastTlsStackError{0}, lastSocketError{0};
 std::atomic<uint32_t> lastTransportErrorAtMs{0};
@@ -251,22 +252,10 @@ void networkTask(void*) {
         protocol.transportPending(flightCount, esp_mqtt_client_get_outbox_size(client));
         Packet packet;
         for (int i=0; i<8 && xQueueReceive(inbox, &packet, 0) == pdTRUE; ++i) {
-          if (strcmp(packet.suffix, "ai/reset") == 0) {
-            JsonDocument doc;
-            if (asd::parseObject(packet.payload, doc) &&
-                doc["device_id"].is<const char*>() &&
-                strcmp(doc["device_id"].as<const char*>(), MQTT_DEVICE_ID) == 0 &&
-                doc["action"].is<const char*>() &&
-                strcmp(doc["action"].as<const char*>(), "AI_RESET") == 0) {
-              aiResetRequested.store(true, std::memory_order_release);
-              Serial.println("[CONTROL] Nhan lenh AI_RESET qua MQTT");
-            } else {
-              Serial.println("[CONTROL] Tu choi goi ai/reset khong hop le");
-            }
-          } else {
-            protocol.receive(packet.suffix, packet.payload, packet.retained, now);
-          }
+          protocol.receive(packet.suffix, packet.payload, packet.retained, now);
         }
+        if(protocol.takeAiReset())aiResetRequested.store(true,std::memory_order_release);
+        if(aiResetCompleted.exchange(false,std::memory_order_acq_rel))protocol.completeAiReset();
         protocol.tick(now);
         if (protocol.generation() != loggedGeneration || protocol.state() != loggedState) {
           loggedGeneration = protocol.generation(); loggedState = protocol.state();
@@ -378,3 +367,4 @@ MqttStats mqttGetStats() {
 bool mqttConsumeAiResetRequest() {
   return aiResetRequested.exchange(false, std::memory_order_acq_rel);
 }
+void mqttCompleteAiReset(){aiResetCompleted.store(true,std::memory_order_release);}

@@ -37,6 +37,16 @@ struct ReadingSnapshot {
   float predictionProbability = -1.0f;
   const char* predictionState = nullptr;
   const char* modelVersion = nullptr;
+  uint64_t inferenceSequence = 0, inferenceAtBootMs = 0;
+  float rawProbability = -1, calibratedProbability = -1;
+  const char* inferenceReason = "NONE";
+  const char* featureVersion = "edge-features-v1";
+  const char* policyVersion = "edge-policy-v1";
+  bool hasAiLifecycle = false;
+  uint8_t aiWindowSeconds = 0;
+  uint32_t aiNextInferenceMs = 0;
+  uint64_t aiWindowEndBootMs = 0;
+  const char* aiTier = "NONE";
 };
 bool validId(const std::string& value);
 bool parseObject(const std::string& wire, JsonDocument& document);
@@ -57,6 +67,8 @@ class SessionProtocol {
   bool receive(const std::string& suffix, const std::string& payload,
                bool retained, uint64_t now);
   bool pop(Outbound& output);
+  bool takeAiReset(){bool pending=resetRequested_;resetRequested_=false;return pending;}
+  void completeAiReset();
   bool telemetry(const ReadingSnapshot& snapshot, uint64_t now, Outbound& output) const;
   std::string presence(bool online) const;
   const std::string& state() const { return state_; }
@@ -81,6 +93,9 @@ class SessionProtocol {
   bool emit(const std::string& suffix, const JsonDocument& document, bool retain = false);
   bool header(JsonObjectConst document) const;
   bool fail(const char* reason);
+  bool resetCommand(JsonObjectConst document,uint64_t now);
+  std::string resetId_, resetRequest_, appliedResetId_;
+  bool resetRequested_=false;
   std::string device_, origin_, firmware_, boot_, connection_, request_;
   Profile profile_;
   IdFactory ids_;

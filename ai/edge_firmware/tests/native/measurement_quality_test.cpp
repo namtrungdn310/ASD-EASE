@@ -75,7 +75,8 @@ int main() {
   check(packet["signal_quality"]["hr"]["sample_count"] == 400, "HR count missing on wire");
   check(packet["signal_quality"]["acceleration"]["sample_count"] == 400 &&
         packet["signal_quality"]["rotation"]["sample_count"] == 400, "IMU counts missing");
-  check(packet["schema_version"] == "1.2" && close(packet["signal_quality"]["hr"]["score"].as<float>(), .8f),
+  check(packet["schema_version"] == "1.3" && packet["inference"].isNull() &&
+      close(packet["signal_quality"]["hr"]["score"].as<float>(), .8f),
       "version/score lost");
   packet = emit(snapshot, 10001);
   check(packet["signal_quality"]["hr"]["sample_count"].isNull(), "stale count exposed as fresh");
@@ -90,5 +91,18 @@ int main() {
   snapshot = captureTelemetrySnapshot(ppg, imu, gsr, 9000, 9000, full, full, full, full);
   packet = emit(snapshot, 9000);
   check(packet["signal_quality"]["rotation"]["score"].isNull(), "gyro calibration scored");
+  snapshot.hasAiLifecycle=snapshot.hasModelPrediction=true;
+  snapshot.modelVersion="shared_stress_all15_wesad_refit_v1";
+  snapshot.featureVersion="shared-stress-1hz-v1";snapshot.policyVersion="shared-model-v1";
+  snapshot.predictionState="CALIBRATING";snapshot.aiWindowSeconds=9;snapshot.aiNextInferenceMs=51000;
+  packet=emit(snapshot,9000);
+  check(packet["inference"]["sequence"]==0 && packet["inference"]["lifecycle"]["window_seconds"]==9,
+        "authoritative warmup lost");
+  snapshot.inferenceSequence=1;snapshot.inferenceAtBootMs=80000;snapshot.aiWindowEndBootMs=80000;
+  snapshot.aiWindowSeconds=60;
+  snapshot.predictionState="ATTENTION";snapshot.predictionProbability=snapshot.rawProbability=.7f;
+  snapshot.aiTier="MODERATE";
+  packet=emit(snapshot,90000);
+  check(packet["inference"]["lifecycle"]["tier"]=="MODERATE","authoritative tier lost");
   std::cout << "PASS: " << cases << " measurement quality cases\n";
 }

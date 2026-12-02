@@ -32,11 +32,11 @@ def main():
         for line in result.stdout.splitlines():
             if line.startswith("{"):
                 packet = InboundTelemetry.model_validate_json(line)
-                assert packet.telemetry().schema_version == "1.2"
+                assert packet.telemetry().schema_version == "1.3"
                 packets += 1
             else:
                 print(line)
-        assert packets == 4
+        assert packets == 6
         print(f"PASS: {packets} C++ quality packets through backend runtime schema")
 
 

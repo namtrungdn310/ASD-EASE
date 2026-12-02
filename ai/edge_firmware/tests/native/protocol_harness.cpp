@@ -29,6 +29,8 @@ int main() {
     else if (operation == "disconnect") protocol->disconnected();
     else if (operation == "tick") protocol->tick(now);
     else if (operation == "resync") protocol->requestSynchronization(now);
+    else if (operation == "take_ai_reset") result["reset_requested"] = protocol->takeAiReset();
+    else if (operation == "complete_ai_reset") protocol->completeAiReset();
     else if (operation == "motion_reset") movement.reset();
     else if (operation == "budget") protocol->transportPending(input["count"] | 0U, input["bytes"] | 0U);
     else if (operation == "burst") {

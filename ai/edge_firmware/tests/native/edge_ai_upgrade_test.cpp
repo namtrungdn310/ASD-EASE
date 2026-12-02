@@ -275,10 +275,11 @@ void testSweatyHandsAndQuietStudyingVsRealStress() {
   const auto resCalm = ai.latest();
   assert(resCalm.hasProbability);
   assert(std::strcmp(resCalm.state, "NORMAL") == 0);
+  assert(resCalm.tier == asd::EdgeAiInference::StressTier::NONE);
   assert(resCalm.probability <= 0.45f);
   assert(resCalm.edaBaselineUs > 9.0f);
 
-  // Scenario B: Moderate stress (+12 bpm HR mean to ~88 + clear EDA phasic/tonic rise) -> ATTENTION in 70%..89%
+  // Scenario B: Moderate stress (+12 bpm HR mean to ~88 + clear EDA phasic/tonic rise) -> ATTENTION MODERATE in 80%..89.9%
   for (int sec = 0; sec < 65; ++sec) {
     for (int step = 0; step < 20; ++step) {
       t += 50;
@@ -291,9 +292,11 @@ void testSweatyHandsAndQuietStudyingVsRealStress() {
   const auto resModerate = ai.latest();
   assert(resModerate.hasProbability);
   assert(std::strcmp(resModerate.state, "ATTENTION") == 0);
-  assert(resModerate.probability >= 0.70f && resModerate.probability <= 0.89f);
+  assert(resModerate.tier == asd::EdgeAiInference::StressTier::MODERATE);
+  assert(!resModerate.teacherAlertTriggered);
+  assert(resModerate.probability >= 0.80f && resModerate.probability < 0.90f);
 
-  // Scenario C: Extreme stress (+26 bpm HR surge to 102 + strong EDA surge + phasic peaks) -> >= 93%
+  // Scenario C: Extreme stress (+26 bpm HR surge to 102 + strong EDA surge + phasic peaks) -> HIGH >= 93% + 10s hold triggers alert
   for (int sec = 0; sec < 65; ++sec) {
     for (int step = 0; step < 20; ++step) {
       t += 50;
@@ -306,7 +309,10 @@ void testSweatyHandsAndQuietStudyingVsRealStress() {
   const auto resExtreme = ai.latest();
   assert(resExtreme.hasProbability);
   assert(std::strcmp(resExtreme.state, "ATTENTION") == 0);
+  assert(resExtreme.tier == asd::EdgeAiInference::StressTier::HIGH_STRESS);
   assert(resExtreme.probability >= 0.93f);
+  assert(resExtreme.highHoldSeconds >= 10);
+  assert(resExtreme.teacherAlertTriggered);
   std::cout << "[PASS] testSweatyHandsAndQuietStudyingVsRealStress (moderate="
             << resModerate.probability << ", extreme=" << resExtreme.probability << ")\n";
 }
@@ -393,7 +399,8 @@ void testUncalibratedGroveGsrSeveritySpread() {
   }
   const auto res = ai.latest();
   assert(std::strcmp(res.state, "ATTENTION") == 0);
-  assert(res.probability >= 0.72f && res.probability <= 0.89f);
+  assert(res.tier == asd::EdgeAiInference::StressTier::MODERATE);
+  assert(res.probability >= 0.80f && res.probability < 0.90f);
   std::cout << "[PASS] testUncalibratedGroveGsrSeveritySpread (prob=" << res.probability << ")\n";
 }
 
@@ -421,10 +428,10 @@ void testSmoothProbabilityAndCleanAttentionExit() {
     }
   }
   assert(std::strcmp(ai.latest().state, "ATTENTION") == 0);
-  assert(ai.latest().probability >= 0.72f);
+  assert(ai.latest().probability >= 0.80f);
 
-  // 3. Recovery phase: moving hand lightly while HR falls back near baseline -> must NOT stay stuck at 0.65!
-  //    It must drop smoothly below 0.55 and exit ATTENTION cleanly back to NORMAL.
+  // 3. Recovery phase: moving hand lightly while HR falls back near baseline -> must NOT stay stuck!
+  //    It must drop smoothly <= 0.65 and exit ATTENTION cleanly back to NORMAL.
   for (int sec = 0; sec < 65; ++sec) {
     for (int step = 0; step < 20; ++step) {
       t += 50;
@@ -433,7 +440,8 @@ void testSmoothProbabilityAndCleanAttentionExit() {
     }
   }
   const auto resRecovered = ai.latest();
-  assert(resRecovered.probability < 0.55f);
+  assert(resRecovered.probability <= 0.65f);
+  assert(resRecovered.tier == asd::EdgeAiInference::StressTier::NONE);
   assert(std::strcmp(resRecovered.state, "NORMAL") == 0);
   std::cout << "[PASS] testSmoothProbabilityAndCleanAttentionExit (calm=" << calmProb
             << ", recovered=" << resRecovered.probability << ")\n";
@@ -588,6 +596,94 @@ void testFiveSecondGracePreservesStateAndProbabilityThenResetsCleanly() {
   std::cout << "[PASS] testFiveSecondGracePreservesStateAndProbabilityThenResetsCleanly\n";
 }
 
+void testThreeTierHysteresisAndTenSecondHold() {
+  using Tier = asd::EdgeAiInference::StressTier;
+
+  // 1. Exact boundary transition rules:
+  Tier tier = Tier::NONE;
+  tier = asd::EdgeAiInference::evaluateTierTransition(tier, 0.799f);
+  assert(tier == Tier::NONE);
+  tier = asd::EdgeAiInference::evaluateTierTransition(tier, 0.80f);
+  assert(tier == Tier::MODERATE);
+  // Hysteresis in MODERATE: 66%..89.9% stays MODERATE
+  tier = asd::EdgeAiInference::evaluateTierTransition(tier, 0.72f);
+  assert(tier == Tier::MODERATE);
+  tier = asd::EdgeAiInference::evaluateTierTransition(tier, 0.651f);
+  assert(tier == Tier::MODERATE);
+  // <= 65% exits MODERATE -> NONE (NORMAL)
+  tier = asd::EdgeAiInference::evaluateTierTransition(tier, 0.65f);
+  assert(tier == Tier::NONE);
+
+  // Direct jump NORMAL -> HIGH (>= 90%)
+  tier = asd::EdgeAiInference::evaluateTierTransition(tier, 0.90f);
+  assert(tier == Tier::HIGH_STRESS);
+  // Hysteresis in HIGH: > 85% stays HIGH
+  tier = asd::EdgeAiInference::evaluateTierTransition(tier, 0.86f);
+  assert(tier == Tier::HIGH_STRESS);
+  // HIGH -> MODERATE across 65.1%..85% (including 85% and 74%, no stuck gap!)
+  tier = asd::EdgeAiInference::evaluateTierTransition(tier, 0.85f);
+  assert(tier == Tier::MODERATE);
+  tier = asd::EdgeAiInference::evaluateTierTransition(tier, 0.92f);
+  assert(tier == Tier::HIGH_STRESS);
+  tier = asd::EdgeAiInference::evaluateTierTransition(tier, 0.74f);
+  assert(tier == Tier::MODERATE);
+  // Direct drop HIGH -> NONE when <= 65%
+  tier = asd::EdgeAiInference::evaluateTierTransition(Tier::HIGH_STRESS, 0.58f);
+  assert(tier == Tier::NONE);
+
+  // 2. 10-second continuous HIGH hold counter:
+  asd::EdgeAiInference ai;
+  uint64_t t = 1000;
+  // Establish calm baseline for 60s
+  for (int sec = 0; sec < 60; ++sec) {
+    for (int step = 0; step < 20; ++step) {
+      t += 50;
+      ai.update(t, makePpg(t, 75.0f), makeImu(t, 0.0f, 0.0f, 9.80665f), makeGsr(2.0f));
+    }
+  }
+  assert(ai.latest().tier == Tier::NONE);
+
+  // Drive strong stress until tier first enters HIGH
+  int enteredAtSec = -1;
+  for (int sec = 0; sec < 65; ++sec) {
+    for (int step = 0; step < 20; ++step) {
+      t += 50;
+      const float wave = (step < 6) ? 2.4f : 0.0f;
+      ai.update(t, makePpg(t, 106.0f), makeImu(t, 0.35f, -0.25f, 9.90f), makeGsr(5.8f + wave));
+    }
+    if (ai.latest().tier == Tier::HIGH_STRESS) {
+      enteredAtSec = sec;
+      break;
+    }
+  }
+  assert(enteredAtSec >= 0);
+  assert(ai.latest().highHoldSeconds == 0);
+  assert(!ai.latest().teacherAlertTriggered);
+
+  // Hold HIGH for 9 seconds -> not yet triggered
+  for (int sec = 1; sec <= 9; ++sec) {
+    for (int step = 0; step < 20; ++step) {
+      t += 50;
+      const float wave = (step < 6) ? 2.4f : 0.0f;
+      ai.update(t, makePpg(t, 106.0f), makeImu(t, 0.35f, -0.25f, 9.90f), makeGsr(5.8f + wave));
+    }
+    assert(ai.latest().tier == Tier::HIGH_STRESS);
+    assert(ai.latest().highHoldSeconds == sec);
+    assert(!ai.latest().teacherAlertTriggered);
+  }
+
+  // 10th second in HIGH -> teacherAlertTriggered becomes true!
+  for (int step = 0; step < 20; ++step) {
+    t += 50;
+    const float wave = (step < 6) ? 2.4f : 0.0f;
+    ai.update(t, makePpg(t, 106.0f), makeImu(t, 0.35f, -0.25f, 9.90f), makeGsr(5.8f + wave));
+  }
+  assert(ai.latest().tier == Tier::HIGH_STRESS);
+  assert(ai.latest().highHoldSeconds == 10);
+  assert(ai.latest().teacherAlertTriggered);
+  std::cout << "[PASS] testThreeTierHysteresisAndTenSecondHold\n";
+}
+
 int main() {
   testHrStabilityFilter();
   testKalmanHarmonicSawtoothAndMotionGating();
@@ -601,6 +697,7 @@ int main() {
   testInPlaceResetRestoresCleanCalibrationWithoutStackTemporary();
   testNoFalseNormalOrCalibratingBeforeWristContact();
   testFiveSecondGracePreservesStateAndProbabilityThenResetsCleanly();
-  std::cout << "ALL 12 NATIVE EDGE AI UPGRADE TESTS PASSED!\n";
+  testThreeTierHysteresisAndTenSecondHold();
+  std::cout << "ALL 13 NATIVE EDGE AI UPGRADE TESTS PASSED!\n";
   return 0;
 }

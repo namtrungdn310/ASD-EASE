@@ -84,7 +84,30 @@ std::string telemetryJson(const ReadingSnapshot& s, uint64_t now, uint64_t times
   if (!validId(device) || (!session.empty() && !validId(session)) || timestamp > kMaxInteger ||
       (origin != "DEVICE" && origin != "SYNTHETIC") || firmware.empty() || firmware.size() > 64) return {};
   JsonDocument d;
-  d["schema_version"] = s.hasMetricQuality ? "1.2" : "1.1";
+  d["schema_version"] = s.hasMetricQuality ? "1.3" : "1.1";
+  if (s.hasMetricQuality) {
+    if((s.inferenceSequence && s.hasModelPrediction) || s.hasAiLifecycle) {
+      auto meta=d["inference"].to<JsonObject>();
+      meta["sequence"]=s.inferenceSequence;
+      meta["evaluated_at_boot_ms"]=s.inferenceAtBootMs;
+      meta["nominal_window_ms"]=60000;
+      meta["feature_version"]=s.featureVersion;
+      meta["policy_version"]=s.policyVersion;
+      if(std::isfinite(s.rawProbability) && s.rawProbability>=0)meta["raw_probability"]=s.rawProbability;
+      else meta["raw_probability"]=nullptr;
+      if(std::isfinite(s.calibratedProbability) && s.calibratedProbability>=0)meta["calibrated_probability"]=s.calibratedProbability;
+      else meta["calibrated_probability"]=nullptr;
+      meta["reason_code"]=s.inferenceReason;
+      if(s.hasAiLifecycle){
+        auto life=meta["lifecycle"].to<JsonObject>();
+        life["version"]=1;life["window_seconds"]=s.aiWindowSeconds;
+        const auto elapsed=now>=s.capturedAtMs?now-s.capturedAtMs:0;
+        life["next_inference_ms"]=s.aiNextInferenceMs>elapsed?s.aiNextInferenceMs-elapsed:0;
+        life["observed_at_boot_ms"]=now;life["tier"]=s.aiTier;
+        life["window_end_boot_ms"]=s.aiWindowEndBootMs;
+      }
+    } else d["inference"]=nullptr;
+  }
   d["device_id"] = device;
   optionalId(d.as<JsonObject>(), "session_id", session);
   d["timestamp_ms"] = timestamp;
@@ -193,6 +216,7 @@ void SessionProtocol::connected(const std::string& connection, uint64_t now) {
 }
 void SessionProtocol::disconnected() {
   connected_ = synced_ = confirmed_ = hasRequest_ = false;
+  resetId_.clear(); resetRequest_.clear(); resetRequested_=false;
   outgoing_.clear(); outgoingBytes_ = 0;
   externalCount_ = externalBytes_ = 0;
 }
@@ -230,6 +254,7 @@ void SessionProtocol::sendAck(const Cached& ack) {
   JsonDocument d; appendAck(d.to<JsonObject>(), ack); emit("ack", d);
 }
 void SessionProtocol::tick(uint64_t now) {
+  if (connected_ && !resetId_.empty() && resetId_==appliedResetId_) completeAiReset();
   if (!connected_ || now < nextSync_) return;
   std::string next = ids_();
   if (!validId(next)) { fail("INVALID_REQUEST_ID"); return; }
@@ -314,7 +339,28 @@ bool SessionProtocol::receive(const std::string& suffix, const std::string& payl
   if (!parseObject(payload, d)) return fail("MALFORMED_JSON");
   if (suffix == "command") return command(d.as<JsonObjectConst>(), now);
   if (suffix == "state/response") return response(d.as<JsonObjectConst>(), now);
+  if (suffix == "ai/reset") return resetCommand(d.as<JsonObjectConst>(),now);
   return fail("TOPIC_NOT_ALLOWED");
+}
+bool SessionProtocol::resetCommand(JsonObjectConst d,uint64_t now){
+  if(!keys(d,{"control_version","message_type","device_id","data_origin","boot_id","connection_id","request_id","command_id","expires_in_ms"}) ||
+      text(d["message_type"])!="AI_RESET" || !header(d) || !validId(text(d["command_id"])) ||
+      !integer(d["expires_in_ms"],1,30000))return fail("SCHEMA_INVALID");
+  if(!authorized(now) || text(d["request_id"])!=request_ || now<sentAt_ ||
+      now-sentAt_>=d["expires_in_ms"].as<uint64_t>())return fail("LEASE_EXPIRED");
+  const auto id=text(d["command_id"]);
+  if(!resetId_.empty() && resetId_!=id)return fail("BUSY");
+  if(resetId_==id)return true; // in flight: never request the sensing reset twice
+  resetId_=id;resetRequest_=request_;
+  if(appliedResetId_==id){completeAiReset();return true;}
+  resetRequested_=true;return true;
+}
+void SessionProtocol::completeAiReset(){
+  if(resetId_.empty())return;
+  appliedResetId_=resetId_; // Sensing applied it, even if the outbound budget is full.
+  JsonDocument d;envelope(d,"AI_RESET_ACK");d["command_id"]=resetId_;
+  d["request_id"]=resetRequest_;d["result"]="APPLIED";
+  if(emit("ack",d)){resetId_.clear();resetRequested_=false;}
 }
 bool SessionProtocol::telemetry(const ReadingSnapshot& s, uint64_t now, Outbound& output) const {
   if (!authorized(now)) return false;

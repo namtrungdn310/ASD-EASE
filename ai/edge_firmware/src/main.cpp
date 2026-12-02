@@ -8,6 +8,9 @@
 #include "processing/ppg_wrist.h"
 #include "processing/ppg_wrist_motion.h"
 #include "processing/edge_ai_inference.h"
+#if ASD_USE_SHARED_MODEL
+#include "processing/shared_edge_ai.h"
+#endif
 #include "processing/hr_stability.h"
 #include "processing/impact_detector.h"
 #include "MPU6050Sensor.h"
@@ -196,21 +199,30 @@ static void emitPrettyText(const MAX30102Data& ppg,
   Serial.println();
 
   // ── [4] AI TinyML — Dự đoán trạng thái ────────────────────────────────────
-  Serial.printf(" [AI]   %s  |  Mô hình: %s",
+  Serial.printf(" [AI]   %s (%s)  |  Mô hình: %s",
                 ai.state ? ai.state : "UNCERTAIN",
+                asd::EdgeAiInference::stressTierName(ai.tier),
                 ai.modelVersion ? ai.modelVersion : "none");
   if (ai.hasProbability) {
-    Serial.printf("  |  XS=%.1f%% (thô=%.1f%%, logit=%+.2f) | EdaNền=%.2fµS | HRnghỉ=%.1f | HRV=%.1fms | Gyro=%.1f°/s | CoMạch=%.2fx | Đập30s=%u%s%s",
+#if ASD_USE_SHARED_MODEL
+    Serial.printf("  | XS=%.1f%% | Shared32 | Cửa sổ=%u/60s | Chu kỳ=%llu | Lý do=%s",
+                  ai.probability*100.0f,static_cast<unsigned>(ai.windowSeconds),
+                  static_cast<unsigned long long>(ai.inferenceSequence),ai.reasonCode);
+#else
+    Serial.printf("  |  XS=%.1f%% (thô=%.1f%%, logit=%+.2f, giữCao=%u/10s%s) | EdaNền=%.2fµS | HRnghỉ=%.1f | HRV=%.1fms | Gyro=%.1f°/s | CoMạch=%.2fx | Đập30s=%u%s%s",
                   ai.probability * 100.0f, ai.rawProbability * 100.0f, ai.logit,
+                  static_cast<unsigned>(ai.highHoldSeconds),
+                  ai.teacherAlertTriggered ? " -> BAO_GV" : "",
                   ai.edaBaselineUs, ai.restingHrBpm, ai.rmssdMs, ai.gyroRms, ai.vasoRatio,
                   static_cast<unsigned>(ai.impacts30s),
                   ai.quietHandGuarded ? " [TayTinh]" : "",
                   ai.repeatedImpactTriggered ? " [DapLap]" : "");
+#endif
   } else if (ai.state && strcmp(ai.state, "CALIBRATING") == 0) {
-    Serial.printf("  |  Đang tích lũy cửa sổ 60s có nhịp tim (%u/60s)...",
+    Serial.printf("  |  Đang tích lũy cửa sổ (%u/60s)...",
                   static_cast<unsigned>(ai.windowSeconds));
   } else {
-    Serial.print("  |  Chưa đeo cổ tay / chờ tín hiệu nhịp tim...");
+    Serial.print("  |  Chờ dữ liệu cảm biến hợp lệ...");
   }
   Serial.println();
 
@@ -410,12 +422,15 @@ static void diagnosticTask(void*) {
       d.now, m.samples, m.ioErrors, m.overflowEvents, m.gaps, m.clipped,
       unsigned(d.imu.gyroCalibrated), d.gyroOffsets[0], d.gyroOffsets[1], d.gyroOffsets[2],
       unsigned(uxTaskGetStackHighWaterMark(nullptr)));
-    Serial.printf("[AI-EDGE] model=%s state=%s prob=%.1f%% logit=%.2f win=%u/60s\n",
+    Serial.printf("[AI-EDGE] model=%s state=%s prob=%.1f%% win=%u/60s\n",
       d.ai.modelVersion ? d.ai.modelVersion : "none",
       d.ai.state ? d.ai.state : "UNCERTAIN",
       d.ai.hasProbability ? d.ai.probability * 100.0f : 0.0f,
-      d.ai.logit,
       static_cast<unsigned>(d.ai.windowSeconds));
+#if ASD_USE_SHARED_MODEL
+    Serial.printf("[AI-TIMING] lastUs=%lu maxUs=%lu\n",
+      static_cast<unsigned long>(d.ai.lastUpdateUs),static_cast<unsigned long>(d.ai.maxUpdateUs));
+#endif
     if (traceStarted.load() != 0)
       Serial.printf("[PPG-TRACE] dropped=%lu\n", static_cast<unsigned long>(traceDropped.load()));
   }
@@ -498,7 +513,7 @@ void loop() {
 
   bool serialResetRequested = false;
   // Xử lý lệnh phím đổi chế độ hiển thị & reset AI
-  while (Serial.available()) {
+  for (unsigned received=0; received<64 && Serial.available(); ++received) {
     char c = static_cast<char>(Serial.read());
     if (c == 'j' || c == 'J') {
       outputFormat = OutputFormat::PRETTY_JSON;
@@ -519,7 +534,11 @@ void loop() {
   static asd::WristMotionGuard wristMotion;
   static asd::HrStabilityFilter hrStability;
   static asd::ImpactDetector impactDetector;
+#if ASD_USE_SHARED_MODEL
+  static asd::SharedEdgeAiInference edgeAi;
+#else
   static asd::EdgeAiInference edgeAi;
+#endif
   uint32_t ppgSamples = 0;
   uint32_t imuSamples = 0;
   bool gsrNew = false;
@@ -566,6 +585,7 @@ void loop() {
   const uint64_t qualityNow = static_cast<uint64_t>(esp_timer_get_time()) / 1000;
   if (mqttConsumeAiResetRequest() || serialResetRequested) {
     edgeAi.reset();
+    mqttCompleteAiReset();
     impactDetector.clearHistory();
     Serial.println(F("[AI] Da reset cua so du lieu AI (60s) tu dau; giu nguyen cam bien chay lien tuc"));
   }
@@ -603,8 +623,14 @@ void loop() {
 
   const bool suppressSingleImpact = impactDetector.inSingleImpactTransient(qualityNow);
   const uint8_t impacts30s = impactDetector.countWithin(qualityNow, 30000ULL);
+#if ASD_USE_SHARED_MODEL
+  const uint64_t aiStartedUs=esp_timer_get_time();
+#endif
   const auto& aiResult = edgeAi.update(qualityNow, filteredPpg, latestImu, latestGsr,
                                        suppressSingleImpact, impacts30s);
+#if ASD_USE_SHARED_MODEL
+  edgeAi.recordTiming(static_cast<uint32_t>(esp_timer_get_time()-aiStartedUs));
+#endif
 
   // Xuất gói dữ liệu định kỳ
   if (asd::sampleDue(now, lastOutputMs, kOutputIntervalMs) && diagnosticQueue) {
@@ -619,6 +645,20 @@ void loop() {
   snapshot.hasModelPrediction = aiResult.available;
   snapshot.predictionProbability = aiResult.hasProbability ? aiResult.probability : -1.0f;
   snapshot.predictionState = aiResult.state;
+  snapshot.inferenceSequence = aiResult.inferenceSequence;
+  snapshot.inferenceAtBootMs = aiResult.evaluatedAtBootMs;
+  snapshot.rawProbability = aiResult.rawProbability;
+  snapshot.calibratedProbability = aiResult.calibratedProbability;
+  snapshot.inferenceReason = aiResult.reasonCode;
+#if ASD_USE_SHARED_MODEL
+  snapshot.hasAiLifecycle = true;
+  snapshot.aiWindowSeconds = aiResult.windowSeconds;
+  snapshot.aiNextInferenceMs = aiResult.nextInferenceMs;
+  snapshot.aiWindowEndBootMs = aiResult.windowEndBootMs;
+  snapshot.aiTier = asd::EdgeAiInference::stressTierName(aiResult.tier);
+#endif
+  snapshot.featureVersion = aiResult.featureVersion;
+  snapshot.policyVersion = aiResult.policyVersion;
   snapshot.modelVersion = aiResult.modelVersion;
   mqttUpdateSnapshot(snapshot);
 

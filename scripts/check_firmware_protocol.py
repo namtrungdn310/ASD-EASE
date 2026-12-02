@@ -8,7 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 from firmware_native import NativeFirmware
-from app.schemas.control import Ack, Presence, StateRequest, StateResponse
+from app.schemas.control import Ack, Presence, StateRequest, StateResponse, AiResetAck
 from app.schemas.ingestion import InboundTelemetry
 
 
@@ -32,6 +32,7 @@ class FirmwareProtocolTests(unittest.TestCase):
             Presence.model_validate(result["will"])
         for packet in result.get("out", []):
             model = {"ack": Ack, "state/request": StateRequest, "presence": Presence}[packet["suffix"]]
+            if packet['payload'].get('message_type')=='AI_RESET_ACK':model=AiResetAck
             model.model_validate(packet["payload"])
             self.assertLessEqual(len(json.dumps(packet["payload"]).encode()), 4096)
             self.assertEqual(packet["qos"], 1)
@@ -70,6 +71,32 @@ class FirmwareProtocolTests(unittest.TestCase):
         self.assertEqual(telemetry["timestamp_ms"], 10)
         self.call("disconnect")
         self.assertFalse(self.call("telemetry", 11, snapshot=self.fresh_snapshot())["accepted"])
+
+    def test_ai_reset_applies_once_and_ack_retries_after_queue_pressure(self):
+        payload={key:self.request[key] for key in ('control_version','device_id','data_origin','boot_id','connection_id','request_id')}
+        payload.update(message_type='AI_RESET',command_id='RESET-NATIVE',expires_in_ms=30000)
+        self.assertTrue(self.call('receive',10,suffix='ai/reset',payload=payload)['accepted'])
+        self.assertEqual(self.call('receive',11,suffix='ai/reset',payload=payload)['out'],[])
+        self.assertTrue(self.call('take_ai_reset',12)['reset_requested'])
+        self.assertFalse(self.call('take_ai_reset',13)['reset_requested'])
+        self.call('budget',14,count=8,bytes=32768)
+        self.assertEqual(self.call('complete_ai_reset',15)['out'],[])
+        self.call('budget',16,count=0,bytes=0)
+        ack=self.call('tick',17)['out'][0]['payload']
+        self.assertEqual(ack['message_type'],'AI_RESET_ACK')
+        self.assertEqual(ack['result'],'APPLIED')
+        again=self.call('receive',18,suffix='ai/reset',payload=payload)
+        self.assertEqual(again['out'][0]['payload'],ack)
+        self.assertFalse(self.call('take_ai_reset',19)['reset_requested'])
+        payload['connection_id']='OLD-CONNECTION'
+        self.assertFalse(self.call('receive',20,suffix='ai/reset',payload=payload)['accepted'])
+
+    def test_ai_reset_retained_and_expired_are_never_applied(self):
+        payload={key:self.request[key] for key in ('control_version','device_id','data_origin','boot_id','connection_id','request_id')}
+        payload.update(message_type='AI_RESET',command_id='RESET-NATIVE',expires_in_ms=100)
+        self.assertFalse(self.call('receive',10,suffix='ai/reset',payload=payload,retain=True)['accepted'])
+        self.assertFalse(self.call('receive',100,suffix='ai/reset',payload=payload)['accepted'])
+        self.assertFalse(self.call('take_ai_reset',101)['reset_requested'])
 
     def test_start_requires_application_confirmation(self):
         result = self.command()

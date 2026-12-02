@@ -22,7 +22,8 @@ namespace asd {
 
 // =============================================================================
 // Bộ trích xuất 36 đặc trưng đa cảm biến (EDA, ACC, HR) & Suy luận TinyML
-// trên ESP32-S3 đồng bộ trực tiếp với model_generated.h (wesad_lr_v1_folded).
+// trên ESP32-S3: hợp đồng edge-features-v1, thứ tự cột theo model_generated.h.
+// Pipeline WESAD/snapshot cũ có công thức khác; kiểm bằng check_feature_pipeline.py.
 // Nâng cấp Bước 1:
 // - (1) Chuẩn hóa EDA quanh nền cá nhân (giảm báo giả cho người mồ hôi tay nhiều).
 // - (2) Cổng bảo vệ tay tĩnh khi ngồi học (không cho tay yên tĩnh tự kích Stress).
@@ -32,13 +33,73 @@ namespace asd {
 // =============================================================================
 class EdgeAiInference {
  public:
+  enum class StressTier : uint8_t {
+    NONE = 0,
+    MODERATE = 1,
+    HIGH_STRESS = 2,
+  };
+
+  static constexpr float kModerateEnterThreshold  = 0.80f;
+  static constexpr float kHighEnterThreshold      = 0.90f;
+  static constexpr float kHighExitToModerateMax   = 0.85f;
+  static constexpr float kNormalExitMax           = 0.65f;
+  static constexpr uint8_t kHighAlertHoldSeconds  = 10;
+
+  static const char* stressTierName(StressTier tier) {
+    switch (tier) {
+      case StressTier::MODERATE:
+        return "MODERATE";
+      case StressTier::HIGH_STRESS:
+        return "HIGH";
+      default:
+        return "NONE";
+    }
+  }
+
+  // Máy trạng thái 3 mức căng thẳng có trễ (Hysteresis) đồng nhất AI - BE - FE:
+  // - NORMAL (NONE): <80% giữ NORMAL | 80%..89.9% -> MODERATE | >=90% -> HIGH
+  // - MODERATE (VỪA): <=65% -> NORMAL | 65.1%..89.9% giữ MODERATE | >=90% -> HIGH
+  // - HIGH (CAO): <=65% -> NORMAL | 65.1%..85% -> MODERATE | >85% giữ HIGH
+  static StressTier evaluateTierTransition(StressTier currentTier, float prob) {
+    if (!std::isfinite(prob)) {
+      return StressTier::NONE;
+    }
+    switch (currentTier) {
+      case StressTier::NONE:
+        if (prob >= kHighEnterThreshold) return StressTier::HIGH_STRESS;
+        if (prob >= kModerateEnterThreshold) return StressTier::MODERATE;
+        return StressTier::NONE;
+      case StressTier::MODERATE:
+        if (prob >= kHighEnterThreshold) return StressTier::HIGH_STRESS;
+        if (prob <= kNormalExitMax) return StressTier::NONE;
+        return StressTier::MODERATE;
+      case StressTier::HIGH_STRESS:
+        if (prob <= kNormalExitMax) return StressTier::NONE;
+        if (prob <= kHighExitToModerateMax) return StressTier::MODERATE;
+        return StressTier::HIGH_STRESS;
+    }
+    return StressTier::NONE;
+  }
+
   struct Result {
+    uint64_t inferenceSequence = 0;
+    uint64_t evaluatedAtBootMs = 0;
+    float calibratedProbability = -1.0f;
+    const char* featureVersion = "edge-features-v1";
+    const char* policyVersion = "edge-policy-v1";
+    const char* reasonCode = "NONE";
     bool available = EDGE_MODEL_AVAILABLE;
     bool hasProbability = false;
     float probability = -1.0f;
     float logit = 0.0f;
     uint8_t windowSeconds = 0;
+    uint32_t nextInferenceMs = 0;
+    uint64_t windowEndBootMs = 0;
+    uint32_t lastUpdateUs = 0, maxUpdateUs = 0;
     const char* state = "UNCERTAIN";
+    StressTier tier = StressTier::NONE;
+    uint8_t highHoldSeconds = 0;
+    bool teacherAlertTriggered = false;
     const char* modelVersion = EDGE_MODEL_AVAILABLE ? ASD_ACTIVE_MODEL_VERSION : "none";
     float rawProbability = -1.0f;
     float edaBaselineUs = 1.9574f;
@@ -53,6 +114,7 @@ class EdgeAiInference {
   };
 
   void reset() {
+    const uint64_t previousSequence = result_.inferenceSequence;
     // Tuyệt đối không dùng `*this = EdgeAiInference{}` trên ESP32 vì EdgeAiInference > 14 KB,
     // sẽ gây tràn stack 8 KB của loopTask và làm chip panic/reboot mất kết nối vài giây.
     resetWindow();
@@ -68,6 +130,7 @@ class EdgeAiInference {
     lastEdaUs_ = kWesadNeutralEdaUs;
     waitForFreshHrAfterDrop_ = false;
     result_ = Result{};
+    result_.inferenceSequence = previousSequence;
   }
 
   const Result& update(uint64_t nowMs, const MAX30102Data& ppg,
@@ -216,6 +279,7 @@ class EdgeAiInference {
           if (graceElapsed < kNoContactResetGraceMs) {
             // Giữ nguyên trạng thái & xác suất trong 5.2s ân hạn tránh nhấp nháy UI
             result_.state = inAttentionState_ ? "ATTENTION" : "NORMAL";
+            result_.tier = stressTier_;
             hrSamplesSinceLastStep_ = kStepHrSamples;
             return result_;
           }
@@ -231,6 +295,9 @@ class EdgeAiInference {
             result_.windowSeconds = 0;
             result_.quietHandGuarded = false;
             result_.repeatedImpactTriggered = false;
+            result_.tier = StressTier::NONE;
+            result_.highHoldSeconds = 0;
+            result_.teacherAlertTriggered = false;
             result_.state = "UNCERTAIN";
             hrSamplesSinceLastStep_ = kStepHrSamples;
             return result_;
@@ -244,13 +311,28 @@ class EdgeAiInference {
         result_.rawProbability = -1.0f;
         result_.quietHandGuarded = false;
         result_.repeatedImpactTriggered = false;
+        result_.tier = StressTier::NONE;
+        result_.highHoldSeconds = 0;
+        result_.teacherAlertTriggered = false;
         result_.state = "CALIBRATING";
         hrSamplesSinceLastStep_ = kStepHrSamples;
       } else {
         recalibGraceSinceMs_ = 0;
+        const bool wasHighBeforeTick = (stressTier_ == StressTier::HIGH_STRESS);
         if (!result_.hasProbability || hrSamplesSinceLastStep_ >= kStepHrSamples) {
           runInference();
         }
+        if (stressTier_ == StressTier::HIGH_STRESS) {
+          if (wasHighBeforeTick && highHoldSeconds_ < 255) {
+            ++highHoldSeconds_;
+          }
+        } else {
+          highHoldSeconds_ = 0;
+        }
+        teacherAlertTriggered_ = (stressTier_ == StressTier::HIGH_STRESS) &&
+                                 (highHoldSeconds_ >= kHighAlertHoldSeconds);
+        result_.highHoldSeconds = highHoldSeconds_;
+        result_.teacherAlertTriggered = teacherAlertTriggered_;
       }
     }
 
@@ -258,6 +340,33 @@ class EdgeAiInference {
   }
 
   const Result& latest() const { return result_; }
+
+#ifdef ASD_AI_REPLAY
+  // Cùng extractor production; chỉ harness có quyền đọc, không đổi pipeline chạy ESP.
+  void replayFeatures(float* out) const {
+    if (edaCount_ && accCount_ && hrCount_) {
+      extractEdaFeatures(out); extractAccFeatures(out); extractHrFeatures(out);
+    }
+  }
+  void replayLoadBuffers(const float* eda, size_t ne, const float* acc, size_t na,
+                         const float* hr, size_t nh, float resting) {
+    edaCount_=ne; edaHead_=ne%kMaxEdaSamples;
+    for(size_t i=0;i<ne;++i) edaBuf_[i]=eda[i];
+    accCount_=na; accHead_=na%kMaxAccSamples;
+    for(size_t i=0;i<na;++i) {
+      accX_[i]=acc[i*3];accY_[i]=acc[i*3+1];accZ_[i]=acc[i*3+2];
+      accNorm_[i]=std::sqrt(accX_[i]*accX_[i]+accY_[i]*accY_[i]+accZ_[i]*accZ_[i]);
+    }
+    hrCount_=nh;hrHead_=nh%kMaxHrSamples;restingHrBpm_=resting;
+    for(size_t i=0;i<nh;++i) hrBuf_[i]=hr[i];
+  }
+  float replayMapEda(const GSRData& g, bool attention, uint8_t impacts,
+                     float latestHr, float restingHr) {
+    inAttentionState_=attention;impacts30s_=impacts;latestHrForBaseline_=latestHr;
+    hasLatestHrForBaseline_=std::isfinite(latestHr);restingHrBpm_=restingHr;
+    sampleEda(g);return lastEdaUs_;
+  }
+#endif
 
  private:
   static constexpr size_t kMaxEdaSamples = 240;  // 60s @ 4 Hz
@@ -267,8 +376,6 @@ class EdgeAiInference {
   static constexpr uint64_t kFreshHrMaxAgeMs  = 3000ULL;
   static constexpr uint64_t kActiveHrMaxAgeMs = 15000ULL;
   static constexpr uint64_t kNoContactResetGraceMs = 5200ULL;
-  static constexpr float kAttentionEnterThreshold = 0.70f;
-  static constexpr float kAttentionExitThreshold  = 0.55f;
   static constexpr float kWesadNeutralEdaUs = 1.9574f;
   static constexpr float kGreenHrWeight = 1.0f;
   static constexpr float kYellowHrWeight = 0.25f;
@@ -287,6 +394,9 @@ class EdgeAiInference {
     hasStartedWithHr_ = false;
     hasCompletedCalibration_ = false;
     inAttentionState_ = false;
+    stressTier_ = StressTier::NONE;
+    highHoldSeconds_ = 0;
+    teacherAlertTriggered_ = false;
     edaBaselineInitialized_ = false;
     edaBaselineSum_ = 0.0f;
     edaBaselineSamples_ = 0;
@@ -318,6 +428,9 @@ class EdgeAiInference {
     result_.restingRmssdMs = -1.0f;
     result_.gyroRms = 0.0f;
     result_.vasoRatio = 1.0f;
+    result_.tier = StressTier::NONE;
+    result_.highHoldSeconds = 0;
+    result_.teacherAlertTriggered = false;
   }
 
   void sampleEda(const GSRData& gsr) {
@@ -467,6 +580,9 @@ class EdgeAiInference {
   }
 
   void runInference() {
+    ++result_.inferenceSequence;
+    result_.evaluatedAtBootMs = lastHrSampleMs_;
+    result_.reasonCode = "INSUFFICIENT_HR";
     float features[MODEL_FEATURE_COUNT] = {};
     extractEdaFeatures(features);
     extractAccFeatures(features);
@@ -559,6 +675,7 @@ class EdgeAiInference {
     const float zCal = std::max(-16.0f, std::min(16.0f, (logit - kLogitOffset) / kLogitTemp));
 #endif
     const float calProb = 1.0f / (1.0f + std::exp(-zCal));
+    result_.calibratedProbability = calProb;
 
     // Lớp 2: Cổng sinh lý đa kênh kết hợp Gyroscope + HRV + Co mạch PPG
     const float edaLevelGain = std::max(0.0f, edaMean - kWesadNeutralEdaUs);
@@ -616,9 +733,9 @@ class EdgeAiInference {
     bool impactTriggered = false;
     float prob = calProb;
     if (impactConfirmed) {
-      const float impactFloor = (impacts30s_ >= 4) ? 0.78f : 0.72f;
-      const float strictFloor = std::max(impactFloor, 0.70f + 0.15f * physIntensity);
-      const float severityCeiling = 0.73f + 0.26f * physIntensity;
+      const float impactFloor = (impacts30s_ >= 4) ? 0.84f : 0.805f;
+      const float strictFloor = std::max(impactFloor, 0.80f + 0.07f * physIntensity);
+      const float severityCeiling = 0.82f + 0.17f * physIntensity;
       const float calMix = 0.45f * std::max(0.0f, calProb - 0.50f) / 0.50f + 0.55f * physIntensity;
       prob = strictFloor + (severityCeiling - strictFloor) * std::min(1.0f, calMix);
       impactTriggered = true;
@@ -629,30 +746,30 @@ class EdgeAiInference {
       }
       prob = std::min(0.48f, 0.10f + 0.32f * physIntensity + 0.06f * (calProb - 0.5f));
     } else if (!strictStressConfirmed) {
-      // Dao động 1 kênh hoặc hồi phục: biến thiên mượt 12%..68% (thoát ATTENTION <55% dễ dàng, hết kẹt 65%)
+      // Dao động 1 kênh hoặc hồi phục: biến thiên mượt 12%..76% (hồi phục xuống <=65% về NORMAL tự nhiên)
       const float driver = std::min(
           1.0f, 0.45f * physIntensity + 0.55f * std::max(hrNorm, edaSeverity) + 0.12f * autonomicBoost);
       const float mix = std::min(1.0f, 0.84f * std::sqrt(driver) + 0.16f * calProb);
-      prob = std::min(0.68f, 0.12f + 0.56f * mix);
+      prob = std::min(0.76f, 0.12f + 0.62f * mix);
     } else {
-      // Đã qua cổng siết chặt -> phân bổ tự nhiên từ 71%..99% theo cường độ đa kênh
-      const float strictFloor = 0.70f + 0.15f * physIntensity;
-      const float severityCeiling = 0.73f + 0.26f * physIntensity;
-      const float calMix = 0.45f * std::max(0.0f, calProb - 0.50f) / 0.50f + 0.55f * physIntensity;
+      // Đã qua cổng siết chặt đa kênh -> phân bổ tự nhiên: mức VỪA (80%..89%) và mức CAO (>=90%..99%)
+      const float strictFloor = 0.80f + 0.075f * physIntensity;
+      const float severityCeiling = 0.815f + 0.175f * physIntensity;
+      const float baseMix = 0.35f * std::max(0.0f, calProb - 0.50f) / 0.50f + 0.65f * physIntensity;
+      const float calMix = (hrStrong && edaStrong) ? std::max(baseMix, 0.75f * physIntensity) : baseMix;
       prob = strictFloor + (severityCeiling - strictFloor) * std::min(1.0f, calMix);
     }
 
     prob = std::max(0.01f, std::min(0.99f, prob));
 
-    if (!inAttentionState_) {
-      if (prob >= kAttentionEnterThreshold) {
-        inAttentionState_ = true;
-      }
-    } else {
-      if (prob < kAttentionExitThreshold) {
-        inAttentionState_ = false;
-      }
+    const StressTier prevTier = stressTier_;
+    stressTier_ = evaluateTierTransition(prevTier, prob);
+    if (stressTier_ != StressTier::HIGH_STRESS) {
+      highHoldSeconds_ = 0;
+    } else if (prevTier != StressTier::HIGH_STRESS) {
+      highHoldSeconds_ = 0;
     }
+    inAttentionState_ = (stressTier_ != StressTier::NONE);
 
     result_.logit = logit;
     result_.rawProbability = std::max(0.01f, std::min(0.99f, rawProb));
@@ -667,6 +784,9 @@ class EdgeAiInference {
     result_.vasoRatio = vasoRatio;
     result_.quietHandGuarded = quietGuarded;
     result_.repeatedImpactTriggered = impactTriggered;
+    result_.reasonCode = impactTriggered ? "REPEATED_IMPACT" : quietGuarded ? "QUIET_HAND_GUARD" :
+                         strictStressConfirmed ? "MULTISENSOR_EVIDENCE" : "PARTIAL_EVIDENCE";
+    result_.tier = stressTier_;
     result_.state = inAttentionState_ ? "ATTENTION" : "NORMAL";
   }
 
@@ -1058,6 +1178,9 @@ class EdgeAiInference {
   float restingPpgAmp_ = 0.0f;
 
   uint8_t impacts30s_ = 0;
+  uint8_t highHoldSeconds_ = 0;
+  StressTier stressTier_ = StressTier::NONE;
+  bool teacherAlertTriggered_ = false;
   bool adcInitialized_ = false;
   bool hasStartedWithHr_ = false;
   bool hasCompletedCalibration_ = false;

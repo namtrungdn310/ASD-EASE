@@ -10,7 +10,7 @@
 // =============================================================================
 
 // ── Phiên bản firmware và mã thiết bị ───────────────────────────────────────────────
-#define ASD_SCHEMA_VERSION "1.2"
+#define ASD_SCHEMA_VERSION "1.3"
 #define ASD_DEVICE_ID "ESP32-001"
 
 // Bản HR đang được đánh giá trên cổ tay; native build có thể tắt tracker để đối chiếu.
@@ -19,10 +19,12 @@
 #endif
 
 #ifndef FIRMWARE_VERSION
-#if ASD_PPG_TRACKER_ENABLED
-#define FIRMWARE_VERSION "0.4.7-rr-average-tracker"
+#if defined(ASD_USE_SHARED_MODEL) && ASD_USE_SHARED_MODEL
+#define FIRMWARE_VERSION "0.5.0-shared32-rr"
+#elif ASD_PPG_TRACKER_ENABLED
+#define FIRMWARE_VERSION "0.5.0-rr-hardening"
 #else
-#define FIRMWARE_VERSION "0.4.7-native-baseline"
+#define FIRMWARE_VERSION "0.5.0-native-baseline"
 #endif
 #endif
 #define ASD_FIRMWARE_VERSION FIRMWARE_VERSION

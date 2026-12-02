@@ -6,6 +6,8 @@
 using std::isnan;
 using std::isinf;
 #define F(value) value
+#define HIGH 0x1
+#define LOW 0x0
 constexpr int INPUT = 0;
 constexpr int ADC_11db = 3;
 inline uint64_t fakeNowMs = 1000;
