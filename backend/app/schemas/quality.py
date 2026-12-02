@@ -40,3 +40,9 @@ class MetricQuality(WireModel):
 class TelemetryV12(TelemetryV11):
     schema_version: Literal["1.2"]
     signal_quality: MetricQuality
+
+from app.schemas.inference import InferenceMetadata
+
+class TelemetryV13(TelemetryV12):
+    schema_version: Literal['1.3']
+    inference: InferenceMetadata | None

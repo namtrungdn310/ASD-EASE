@@ -21,9 +21,17 @@ os.environ.update(DATABASE_URL=f"sqlite:///{(TEST_ROOT / 'test.db').as_posix()}"
     DEVICE_REGISTRY_FILE=str(registry_path), MQTT_ENABLED="false")
 
 import pytest
+os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+os.environ.pop("TELEGRAM_CHAT_ID", None)
 from fastapi.testclient import TestClient
 from app.main import app
 from app.db.database import Base, engine
+
+@pytest.fixture(autouse=True)
+def isolate_external_alert_delivery(monkeypatch):
+    from app.services.teacher_alert_service import TeacherAlertManager
+    # Tests không được dùng cấu hình hoặc gửi Telegram thật trên máy phát triển.
+    monkeypatch.setattr(TeacherAlertManager, "_ensure_telegram_loaded", lambda self: None)
 
 
 @pytest.fixture(scope="session", autouse=True)

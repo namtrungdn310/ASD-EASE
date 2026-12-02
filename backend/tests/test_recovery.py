@@ -115,12 +115,15 @@ def test_single_receiver_lock_is_released(tmp_path):
     first, second = ReceiverLock(tmp_path / "receiver.lock"), ReceiverLock(tmp_path / "receiver.lock")
     first.acquire()
     try:
-        with pytest.raises(RuntimeError):
-            second.acquire()
+        for _ in range(5):
+            with pytest.raises(RuntimeError):
+                second.acquire()
+        assert (tmp_path / 'receiver.lock').stat().st_size == 1
     finally:
         first.release()
     second.acquire()
     second.release()
+    assert (tmp_path / 'receiver.lock').stat().st_size == 1
 
 
 def test_new_request_cannot_replay_old_sync_nonce(client):

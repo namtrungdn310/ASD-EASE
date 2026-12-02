@@ -25,7 +25,14 @@ def reset_device_ai(device_id: str, request: Request) -> dict:
     identity = request.app.state.registry.identity(device_id, "DEVICE")
     if identity.transport != "mqtt":
         raise HTTPException(409, "TRANSPORT_UNSUPPORTED")
-    if not request.app.state.mqtt.request_ai_reset(identity):
+    operation=request.app.state.mqtt.request_ai_reset(identity)
+    if not operation:
         raise HTTPException(503, "MQTT_UNAVAILABLE")
-    return {"accepted": True, "device_id": identity.device_id, "action": "AI_RESET"}
+    return {"accepted": True, **operation, "action": "AI_RESET"}
+
+
+@router.get('/devices/{device_id}/ai-reset/{command_id}')
+def ai_reset_status(device_id: str,command_id: str,request: Request):
+    request.app.state.registry.identity(device_id,'DEVICE')
+    return request.app.state.mqtt.ai_reset_status(device_id,command_id)
 

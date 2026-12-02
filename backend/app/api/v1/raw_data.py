@@ -8,6 +8,8 @@ from app.schemas.control import Identifier
 from pydantic import TypeAdapter, ValidationError
 from app.schemas.raw_batch import RawBatch
 from app.services.raw_storage import store_raw_batch
+from app.services.transactions import write_transaction
+from starlette.concurrency import run_in_threadpool
 
 router = APIRouter(tags=["raw data"])
 
@@ -18,19 +20,21 @@ async def receive_raw_batch(request: Request, db: DBSession = Depends(get_db), i
     if "data_origin" not in data:
         raise HTTPException(422, "DATA_ORIGIN_REQUIRED")
     payload = validate(RawBatch, data)
-    assert_identity(identity, payload.device_id, payload.data_origin.value)
+    assert_identity(identity, payload.device_id, payload.data_origin)
     try:
         TypeAdapter(Identifier).validate_python(payload.session_id)
     except ValidationError:
         raise HTTPException(422, "SCHEMA_INVALID") from None
-    session = db.get(Session, payload.session_id)
-    if not session:
-        raise HTTPException(404, "SESSION_NOT_FOUND")
-    if (session.device_id, session.data_origin) != (identity.device_id, identity.data_origin):
-        raise HTTPException(403, "IDENTITY_MISMATCH")
-    if session.state not in {"RECORDING", "STOPPING"} or session.started_at is None:
-        raise HTTPException(409, "SESSION_NOT_ACCEPTING")
-    # Nhánh06 thay append JSONL bằng lưu bền/chống trùng và kiểm tra timeline.
-    path = store_raw_batch(payload)
-    return {"accepted": True, "batch_id": payload.batch_id, "stored_as": path.name}
+    bind = db.get_bind()
+    def persist():
+        with DBSession(bind=bind, expire_on_commit=False) as worker_db:
+            with write_transaction(worker_db):
+                session = worker_db.get(Session, payload.session_id)
+                if not session:
+                    raise HTTPException(404, "SESSION_NOT_FOUND")
+                if (session.device_id, session.data_origin) != (identity.device_id, identity.data_origin):
+                    raise HTTPException(403, "IDENTITY_MISMATCH")
+                return store_raw_batch(worker_db, payload, session)
+    path, duplicate = await run_in_threadpool(persist)
+    return {"accepted": True, "batch_id": payload.batch_id, "stored_as": path.name, "duplicate": duplicate}
 

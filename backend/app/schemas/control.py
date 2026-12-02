@@ -12,6 +12,18 @@ class WireModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
+class AiResetAck(WireModel):
+    control_version: Literal['1.0']
+    message_type: Literal['AI_RESET_ACK']
+    device_id: Identifier
+    data_origin: Literal['DEVICE','SYNTHETIC']
+    boot_id: Identifier
+    connection_id: Identifier
+    request_id: Identifier
+    command_id: Identifier
+    result: Literal['APPLIED']
+
+
 class AcquisitionProfile(WireModel):
     ppg_hz: Annotated[int, Field(strict=True, ge=1, le=1000)] = 50
     imu_hz: Annotated[int, Field(strict=True, ge=1, le=1000)] = 50

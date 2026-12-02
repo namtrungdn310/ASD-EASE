@@ -44,3 +44,28 @@ def test_failed_migration_rolls_back_original_table(tmp_path):
         assert db.execute("SELECT name FROM sqlite_master WHERE name='sessions_legacy_v0'").fetchone() is None
     assert len(list(tmp_path.glob("*.bak"))) == 1
     engine.dispose()
+
+
+def test_v1_history_migration_keeps_legacy_rows_unknown_and_backs_up(tmp_path):
+    path = tmp_path / "v1.db"
+    with sqlite3.connect(path) as db:
+        db.executescript("""CREATE TABLE schema_version(id INTEGER PRIMARY KEY, version INTEGER);
+            INSERT INTO schema_version VALUES (1,1);
+            CREATE TABLE events(id INTEGER PRIMARY KEY,device_id TEXT,session_id TEXT,state TEXT,
+                probability FLOAT,timestamp_ms INTEGER,created_at DATETIME);
+            INSERT INTO events VALUES(1,'ESP-OLD',NULL,'ATTENTION',0.8,1000,'2026-11-01');""")
+    engine = create_engine(f"sqlite:///{path.as_posix()}")
+    backup = upgrade(engine)
+    assert backup.is_file() and ".v1-" in backup.name
+    with engine.connect() as db:
+        from app.db.migrations import VERSION
+        assert db.execute(text("SELECT version FROM schema_version")).scalar_one() == VERSION
+        row = db.execute(text("SELECT * FROM events")).mappings().one()
+        assert row["device_id"] == "ESP-OLD" and row["snapshot_id"] is None
+        assert db.execute(text("SELECT count(*) FROM telemetry_history")).scalar_one() == 0
+    assert upgrade(engine) is None
+    restored = tmp_path / "restored-v1.db"
+    restore(backup, restored)
+    with sqlite3.connect(restored) as db:
+        assert db.execute("SELECT version FROM schema_version").fetchone()[0] == 1
+    engine.dispose()

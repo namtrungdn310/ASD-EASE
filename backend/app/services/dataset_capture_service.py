@@ -1,6 +1,7 @@
-"""Thu thập và trích xuất đặc trưng 36 chiều từ thiết bị thật theo đúng cấu trúc WESAD dataset.csv.
+"""Bộ capture snapshot cũ, giữ để tái tạo dữ liệu và đối chiếu model lịch sử.
 
-Module độc lập để dễ tháo bỏ khi không cần thu thập thêm dữ liệu huấn luyện.
+Cùng tên 36 cột WESAD không có nghĩa cùng công thức với ESP hoặc WESAD.
+Không dùng CSV này làm bằng chứng parity; xem docs/ml/11-FEATURE-PIPELINE-PARITY.md.
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 WESAD_NEUTRAL_EDA_US = 1.9574
+FEATURE_VERSION = "capture-snapshot-legacy-v1"
 
 DATASET_COLUMNS = [
     "subject_id",
@@ -85,7 +87,7 @@ def _adc_series_to_eda_us(
     raw_adcs: list[float],
     adc_baseline: float | None = None,
 ) -> list[float]:
-    """Quy đổi chuỗi GSR ADC thô về miền µS quanh nền cá nhân đồng nhất với edge_ai_inference.h."""
+    """Phép chiếu ADC tương đối cũ; tên hàm không chứng minh µS đã hiệu chuẩn."""
     if not raw_adcs:
         return [WESAD_NEUTRAL_EDA_US]
     if adc_baseline is None:
@@ -124,7 +126,7 @@ def extract_window_features(
     samples: list[dict[str, Any]],
     precomputed_eda: list[float] | None = None,
 ) -> dict[str, float]:
-    """Trích xuất đúng 36 đặc trưng (EDA, ACC, HR) từ danh sách mẫu 1 Hz của một cửa sổ."""
+    """Trích xuất 36 cột snapshot theo công thức cũ, chưa phải extractor ESP đa tần số."""
     n = len(samples)
     duration_s = max(1.0, float(n))
     duration_scale = 60.0 / duration_s
