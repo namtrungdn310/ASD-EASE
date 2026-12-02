@@ -2,7 +2,7 @@
 
 Ngày 03/12/2026. Nhánh `feature/system-hardening`; gốc `843f743` trên dev. Xem [nhật ký và bằng chứng](SYSTEM_HARDENING_EXECUTION.md), [kế hoạch đã duyệt](SYSTEM_HARDENING_PLAN.md).
 
-PR nháp: [#25](https://github.com/namtrungdn310/ASD-EASE/pull/25), base `dev`. Đã push các nhóm commit; chưa merge. GitHub Actions chưa trả check ở lúc cập nhật này; không dùng kết quả local thay CI remote. Lúc02:00 ngày03/12/2026 (giờ Việt Nam), [trang trạng thái GitHub](https://www.githubstatus.com/incidents/121bhnw0ptrb) báo sự cố Actions/Webhooks, Actions `major_outage`, một số workflow bị trì hoãn. API repo xác nhận Actions enabled và workflow CI active; PR chưa có run/check. Sự cố dịch vụ là giới hạn bên ngoài; chưa có log CI để kết luận build remote đạt hay lỗi.
+PR nháp: [#25](https://github.com/namtrungdn310/ASD-EASE/pull/25), base `dev`. Đã push các nhóm commit; chưa merge. GitHub Actions chưa trả check ở lúc cập nhật này; không dùng kết quả local thay CI remote. Lúc01:57 ngày03/12/2026 (giờ Việt Nam), [trang trạng thái GitHub](https://www.githubstatus.com/incidents/121bhnw0ptrb) báo sự cố Actions/Webhooks, Actions `major_outage`, một số workflow bị trì hoãn. API repo xác nhận Actions enabled và workflow CI active; PR chưa có run/check. Sự cố dịch vụ là giới hạn bên ngoài; chưa có log CI để kết luận build remote đạt hay lỗi.
 
 ## Bản đang dùng
 
