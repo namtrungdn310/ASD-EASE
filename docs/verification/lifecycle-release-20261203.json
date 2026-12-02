@@ -1,180 +1,189 @@
 {
-  "started_at": "2026-12-02T20:35:27.407075+00:00",
+  "started_at": "2026-12-02T20:42:17.498143+00:00",
   "checks": [
     {
       "name": "backend",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 26.312,
+      "wall_seconds": 25.937,
       "log": "backend.log"
     },
     {
       "name": "ai",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 23.157,
+      "wall_seconds": 23.016,
       "log": "ai.log"
     },
     {
       "name": "frontend",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 7.203,
+      "wall_seconds": 7.0,
       "log": "frontend.log"
     },
     {
       "name": "launcher",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 0.109,
+      "wall_seconds": 0.125,
       "log": "launcher.log"
     },
     {
       "name": "frontend-build",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 1.438,
+      "wall_seconds": 1.64,
       "log": "frontend-build.log"
     },
     {
       "name": "check-firmware-headers",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 8.484,
+      "wall_seconds": 9.0,
       "log": "check-firmware-headers.log"
     },
     {
       "name": "check_edge_ai_integration",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 2.406,
+      "wall_seconds": 3.266,
       "log": "check_edge_ai_integration.log"
     },
     {
       "name": "check_feature_pipeline",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 1.516,
+      "wall_seconds": 1.75,
       "log": "check_feature_pipeline.log"
     },
     {
       "name": "check_hr_filter_recovery",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 0.625,
+      "wall_seconds": 0.765,
       "log": "check_hr_filter_recovery.log"
     },
     {
       "name": "check_shared_runtime",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 0.984,
+      "wall_seconds": 1.156,
       "log": "check_shared_runtime.log"
     },
     {
       "name": "check_alert_policy",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 0.735,
+      "wall_seconds": 0.844,
       "log": "check_alert_policy.log"
     },
     {
       "name": "check_ppg_acquisition",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 0.515,
+      "wall_seconds": 0.547,
       "log": "check_ppg_acquisition.log"
     },
     {
       "name": "test_capture_ppg_trace",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 0.266,
+      "wall_seconds": 0.281,
       "log": "test_capture_ppg_trace.log"
     },
     {
       "name": "check_sensor_drivers",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 5.969,
+      "wall_seconds": 6.469,
       "log": "check_sensor_drivers.log"
     },
     {
       "name": "check_measurement_quality",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 4.125,
+      "wall_seconds": 4.469,
       "log": "check_measurement_quality.log"
     },
     {
       "name": "check_raw_recorder",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 2.046,
+      "wall_seconds": 1.953,
       "log": "check_raw_recorder.log"
     },
     {
       "name": "check_ppg_hybrid_driver",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 1.266,
+      "wall_seconds": 1.406,
       "log": "check_ppg_hybrid_driver.log"
     },
     {
       "name": "check_ppg_hybrid_driver-tracker",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 1.234,
+      "wall_seconds": 1.297,
       "log": "check_ppg_hybrid_driver-tracker.log"
     },
     {
       "name": "check_firmware_protocol",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 3.782,
+      "wall_seconds": 3.719,
       "log": "check_firmware_protocol.log"
     },
     {
       "name": "check-mock-transport",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 6.328,
+      "wall_seconds": 6.422,
       "log": "check-mock-transport.log"
     },
     {
       "name": "check_mqtt_integration",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 12.515,
+      "wall_seconds": 11.593,
       "log": "check_mqtt_integration.log"
     },
     {
       "name": "check_mqtt_integration-native",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 15.219,
+      "wall_seconds": 14.422,
       "log": "check_mqtt_integration-native.log"
     },
     {
       "name": "audit_hardening_release",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 1.438,
+      "wall_seconds": 1.578,
       "log": "audit_hardening_release.log"
     },
     {
       "name": "firmware-profiles",
       "status": "PASS",
       "exit_code": 0,
-      "wall_seconds": 52.156,
+      "wall_seconds": 22.282,
       "log": "firmware-profiles.log"
     }
   ],
   "physical_esp": false,
   "browser_visual": false,
   "real_telegram": false,
-  "completed_at": "2026-12-02T20:38:27.231298+00:00",
+  "completed_at": "2026-12-02T20:44:48.460035+00:00",
   "software_checks_passed": true,
+  "baseline_commit": "67f5f9749eb887be1e0dd5d5bed7726fda62b272",
+  "versions": {
+    "firmware": "0.5.2-shared32-rr",
+    "telemetry": "1.3",
+    "lifecycle": 3,
+    "policy": "shared-alert-v2",
+    "model": "shared_stress_all15_wesad_refit_v1"
+  },
+  "model_sha256": "41ac57b18d37b5c2fbc7015604650b34167f8da2b530e5e13f26fea47d87cb90",
   "load_test": {
     "mode": "accelerated-synthetic-timeline",
     "timeline_seconds": 7200,
@@ -188,22 +197,21 @@
     "restore_integrity": "ok",
     "physical_esp_test": false
   },
-  "baseline_commit": "67f5f9749eb887be1e0dd5d5bed7726fda62b272",
-  "versions": {
-    "firmware": "0.5.2-shared32-rr",
-    "telemetry": "1.3",
-    "lifecycle": 3,
-    "policy": "shared-alert-v2",
-    "model": "shared_stress_all15_wesad_refit_v1"
-  },
-  "model_sha256": "41ac57b18d37b5c2fbc7015604650b34167f8da2b530e5e13f26fea47d87cb90",
+  "source_hash_encoding": "UTF-8 bytes with CRLF normalized to LF",
   "unit_tests": {
-    "backend": 210,
+    "backend": 213,
     "ai": 163,
     "frontend": 126,
     "launcher": 3
   },
+  "clean_checkout": {
+    "backend_passed": 213,
+    "ai_passed": 163,
+    "local_credentials": false,
+    "participant_datasets": false
+  },
   "firmware_uploaded": false,
+  "software_source_commit": "c98d0386b6a5fdb93ce20d3b88501b9ea42c5f1c",
   "runtime_source_sha256": {
     "backend/app/__init__.py": "ce8099782c3dc8a256a2be0b5f906e0c0b8a8884ae2b0b8fdda15d6f13120f01",
     "backend/app/api/__init__.py": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
@@ -244,11 +252,11 @@
     "backend/app/services/ai_report_service.py": "1c351f92e1a3820c4d58acc89def186538c13d778e97ae92e051148794a6fcaa",
     "backend/app/services/async_work.py": "0303634927fcb4f5c7373bcf50017f23e108bb55e46338b13bb71cf46fe7c0dc",
     "backend/app/services/capture_bundle.py": "f44c3f13a2cad5a017d3d4ce21611964762d1192c99db66e315c738234e57421",
-    "backend/app/services/capture_runs.py": "5af1845c27a2b0978502d392f80dfbcbefc837d79530e584bd5b7dacb2788d90",
+    "backend/app/services/capture_runs.py": "e8f3d7d93ce08543f926da5e0db8f3ae9efd2e05da1fb7ffc8ed64c63f38d857",
     "backend/app/services/control_service.py": "bf7bfe6d97adaa721250a589884237283bbf19159c2566dfdbb994a77a6b210d",
     "backend/app/services/dataset_capture_service.py": "8bcbbd19ed89e6b3688e301032f31d6877d04731b24396bf65bef1e56a116da3",
-    "backend/app/services/measurement_operations.py": "89762232f43c0d3c21e9f4d0d0c21cbbc8e050f64696865fe74017de0d2d4a38",
-    "backend/app/services/mqtt_runtime.py": "e65a8e4086dab85694755153d6f6b05ffb867cd7affb7ab7071d85564c896461",
+    "backend/app/services/measurement_operations.py": "379a3302afd5c5e3ccce6bde71d685968299e007539257523856651946cf54fa",
+    "backend/app/services/mqtt_runtime.py": "d66085ee2d1a65c63670725b4e47aaee1bcbe9232ea178f2e4830104bb93ee79",
     "backend/app/services/operational_store.py": "09522a7e25f65b1cda38001715927d9d1a6c8cf7b2ea6ed3b33034a96626af37",
     "backend/app/services/raw_storage.py": "66fcdf9e39dad1bffd8687a008b2a2beaed31266b511c5fca4f700a153e96551",
     "backend/app/services/report_index.py": "61bba0da6e46a08f0c94e6bf87a2cfb591620ac6496a274bdff0932e3cd0c61b",
@@ -362,6 +370,5 @@
     "ai/edge_firmware/src/sensors/MAX30102Sensor.cpp": "8f542f1947cb3810fa93dccfefc3961fe6f9bccbf8e0853e1b2f69621ffa4acc",
     "ai/edge_firmware/src/sensors/MPU6050Sensor.cpp": "8b975968064631f9b2cc504bdd117aabd634647903be5285378f14230702aff0",
     "ai/edge_firmware/src/sensors/ppg_hybrid_worker.cpp": "7771753a6ce65325516d2730311f20dfc4312c526b6d80efe8c307ecf5f3db7f"
-  },
-  "source_hash_encoding": "UTF-8 bytes with CRLF normalized to LF"
+  }
 }

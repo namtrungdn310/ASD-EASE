@@ -70,7 +70,7 @@ Chạy lại trọn bộ:
 
 Lệnh không flash hoặc gửi Telegram thật. Log/result local tại`backend/storage/local/lifecycle-release/`; bộ fixture synthetic/native được commit, dữ liệu người thật/secret không nằm trong log bàn giao.
 
-Vòng chốt: **24/24 nhóm kiểm đạt**, gồm210 backend,163 AI,126 frontend,3 launcher và build6 profile. [Kết quả JSON](verification/lifecycle-release-20261203.json) lưu hash source theo LF để đối chiếu giữa Windows/Linux. CI của commit đẩy lên PR phải xem riêng, không lấy kết quả local thay CI.
+Vòng chốt: **24/24 nhóm kiểm đạt**, gồm213 backend,163 AI,126 frontend,3 launcher và build6 profile. Bản clone không có credential/dataset local kiểm backend213 và AI163 đạt. [Kết quả JSON](verification/lifecycle-release-20261203.json) lưu hash source theo LF để đối chiếu giữa Windows/Linux. CI của commit đẩy lên PR phải xem riêng, không lấy kết quả local thay CI.
 
 Build local mặc định chiếm150.564B static RAM và1.159.497B flash app/1.310.720B; bản CI không credential chiếm150.100B/1.084.897B. Đây là số linker, chưa gồm peak heap/task stack thực. Không bật thêm thư viện hoặc đổi partition để che thiếu headroom; cần đo trên ESP trước khi nghiệm thu tài nguyên.
 
