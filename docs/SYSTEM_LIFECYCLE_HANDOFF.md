@@ -14,7 +14,7 @@ Ngày03/12/2026. Theo [kế hoạch](SYSTEM_LIFECYCLE_RECONCILIATION_PLAN.md) v�
 | Điện thoại | Hai inference liên tiếp, cách nhau≥10s và cùng lần đo mới xác nhận Cao; gói lặp/UI timer không thay inference |
 | Mất đo | Hủy bộ đếm cảnh báo chưa xác nhận. Giữ cảnh báo chưa ACK, không ghi người đeo đã bình thường |
 | Reset | Chờ ESP thực thi và measurement mới. Không che ba gói rồi nối lại metadataHIGH cũ |
-| Người đeo | Chọn/nhập mã trong Đối tượng; ACK đúng mới lưu binding. Đóng lượt cũ, xóa prior phụ thuộc người; không reboot mạng |
+| Người đeo | Nhập/chọn mã trong biểu mẫu sau đo, không tự lấy người của lượt trước; lần đeo mới có gate hiệu chuẩn riêng. API đổi người có ACK vẫn giữ cho client tương thích |
 | Nhãn | Không tự chọn nhãn từ AI; có nhãn toàn lượt hoặc theo khoảng, lưu revision/transaction và chống phản hồi lượt cũ |
 | Báo cáo | Lưu tier/policy/lần đo đúng lúc dự đoán; không suy lại mức cảnh báo từ xác suất đã làm tròn |
 | Raw | FIFO RED/IR50Hz, IMU50Hz, GSR20Hz; HTTP riêng với queue hữu hạn/retry và đối chiếu STOP |
@@ -38,7 +38,7 @@ Bản nhị phân nghiên cứu vẫn có ngưỡng0,44. Ví dụ xác suất47%
 2. Chạy `npm run dev` ở root. Lệnh chuẩn bị credential local, cập nhật địa chỉ broker/backend phù hợp, bật dịch vụ/web. **Không nạp ESP**.
 3. Khi cần đưa firmware/cấu hình mới lên ESP: cắm cáp truyền dữ liệu và chạy `npm run device:flash`. Chỉ làm sau khi backend hỗ trợ lifecycle3 đã chạy.
 4. Mở localhost5173, chọn thiết bị có thật và Kết nối. Kết nối lại/F5 tiếp tục vòng đời trên ESP; không tự bắt lại60s nếu cùng lần đo còn hợp lệ.
-5. Đo lại cùng người dùng nút đo lại cửa sổ. Đổi người dùng Đối tượng, chọn/nhập mã tùy ý hợp lệ; chờ ACK. Gán nhãn lượt đã thu không đổi người đang đeo.
+5. Đo lại cùng người dùng nút đo lại cửa sổ, chờ ACK. Kết thúc đeo và hết ân hạn mở gán nhãn; chọn/nhập mã người sau đo. Nút Gán nhãn mở lại lượt lưu. Gán nhãn không reset người đang đeo. [Gate60s và ranh giới lượt](integration/POST_CALIBRATION_CAPTURE.md).
 
 API browser vẫn loopback8002; HTTP raw dùng IP LAN laptop:8003, MQTT:1883 trong ngoại lệ LAN phát triển riêng. `local_dev.py` đồng bộ token HTTP của DEVICE vào header ignored. Sau thay cấu hình cần nạp lại; không dùng token operator trên ESP. Ngoài LAN riêng dùng TLS/CA. Không mở toàn bộ tường lửa.
 

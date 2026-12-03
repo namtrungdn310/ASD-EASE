@@ -53,6 +53,8 @@ HR mới dùng TTL3s từ mốc đo thật. AI cho phép khoảng ngắt HR tố
 
 ## Reset và người đeo
 
+Giao diện hiện nhập mã người tại biểu mẫu **sau đo**, không còn hộp bắt nhập trước đo. Lượt mới dùng policy `post-initial-calibration-v1`, lưu mốc xác nhận hiệu chuẩn trên backend; reset OPERATOR không mở gate trước khi đủ60s, mất đeo/boot/model/người mới cần xác nhận lại. GRACE không đưa mẫu vào lượt gán nhãn nhưng history/raw vẫn giữ. [Đặc tả thu sau hiệu chuẩn](../integration/POST_CALIBRATION_CAPTURE.md). API NEW_SUBJECT bên dưới vẫn được giữ cho client tương thích, không phải bước bắt buộc trên Dashboard.
+
 Reset cùng người vẫn nhận AI_RESET1.0 để tương thích. Sau khi sensing tạo snapshot mới, ESP mới ACK. FE chờ measurement mới, không chỉ che ba gói rồi nhận lại metadataHIGH cũ.
 
 Đổi người sử dụng AI_RESET **1.1**, thêm `reset_kind=NEW_SUBJECT`. ACK1.1 thêm `reset_kind` và `measurement_id` đã áp dụng. Không thay cấu trúc START/STOP1.0. ID lệnh, boot/connection/request nonce, lease và chống lặp vẫn được kiểm.

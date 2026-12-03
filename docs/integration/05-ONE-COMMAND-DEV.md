@@ -4,9 +4,11 @@
 
 Launcher đồng bộ thêm token raw DEVICE và cổng HTTP LAN8003 vào header local. Không đổi Wi-Fi người dùng đã nhập, không đưa secret vào Git, không tự nạp ESP. Khi chạy firmware mới, raw đi HTTP riêng; dữ liệu Dashboard tiếp tục MQTT→backend→WebSocket. Cổng browser/API loopback8002 giữ nguyên. Nếu chặn bởi Windows Firewall, chỉ cho phép TCP8003 trên mạng Private/phạm vi LAN cần dùng; không tắt toàn bộ tường lửa.
 
-Nút **Đối tượng** cho chọn/nhập mã người đeo và bắt đầu người mới; thao tác chờ ACK ESP. Gán nhãn lượt đã thu là bước riêng, có thể gán toàn lượt hoặc theo các khoảng thời gian. Không lấy dự đoán AI làm nhãn tự động.
+Không cần nhập mã người trước đo. Khi tháo cảm biến và hết ân hạn5,2s, lượt thu đủ ít nhất5gói sau hiệu chuẩn sẽ mở biểu mẫu nhập mã người/nhãn. Chọn mã đã lưu hoặc nhập mã mới; không tự điền người của lượt trước, không lấy dự đoán AI làm nhãn. Nút **Gán nhãn** chỉ để mở lại lượt đã lưu khi cần.
 
-Kết nối/F5 không tự mở khung gán nhãn của lượt cũ đang chờ. FE chỉ tự nhắc khi đã thấy lượt đúng người đo/phiên bản hiện tại ở trạng thái đang thu rồi lượt đó kết thúc trong lần theo dõi này. Dữ liệu cũ vẫn giữ ở backend; mở lại qua **Đối tượng → Gán nhãn lượt đã thu**. Poll nền không đóng biểu mẫu bạn đang nhập. Đây là vòng đời gán nhãn, độc lập hiệu chuẩn AI60s; không cần nạp firmware để nhận bản sửa giao diện này.
+Lượt gán nhãn mới chỉ tính từ khi ESP xác nhận đủ60s hiệu chuẩn đầu; history/raw và biểu đồ vẫn giữ dữ liệu để kiểm tra. Reset khi chưa đủ60s không mở cổng thu; reset cùng người sau khi đủ giữ mốc đã hoàn tất. GRACE tạm ngừng lấy mẫu cho lượt, hồi phục trước hạn tiếp tục; hết hạn đóng lượt và lượt đeo mới phải hiệu chuẩn lại. Xem [quy tắc và bằng chứng](POST_CALIBRATION_CAPTURE.md).
+
+Kết nối/F5 không tự mở khung gán nhãn của lượt cũ. FE chỉ tự nhắc khi đã thấy lượt theo policy mới đang thu rồi lượt đó kết thúc trong lần theo dõi này. Mở lại dữ liệu cũ bằng **Gán nhãn**; lượt lịch sử chưa có bằng chứng loại hiệu chuẩn có ghi chú riêng. Poll nền không đóng biểu mẫu đang nhập. Không cần nạp firmware cho thay đổi backend/FE này.
 
 `npm run dev` chỉ chuẩn bị broker/backend và mở Dashboard. ESP không cần cắm USB để mở trang. Trên web, chọn thiết bị đã đăng ký rồi bấm **Kết nối**; trạng thái chỉ chuyển thành **Đã kết nối** sau khi Dashboard nhận telemetry DEVICE mới của đúng thiết bị. Nếu quá15giây chưa có gói, trang báo nguyên nhân cần kiểm tra và cho phép thử lại.
 
