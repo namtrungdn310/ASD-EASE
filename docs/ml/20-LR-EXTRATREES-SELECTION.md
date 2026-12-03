@@ -77,3 +77,5 @@ Kiểm thử native chạy **cả LR mặc định và Extra Trees rollback** qu
 Extra Trees v1 không bị xóa. Profile `esp32s3_shared_v1` bật `ASD_SHARED_MODEL_V1=1`, sử dụng model cũ qua cùng runtime lifecycle mới; không cần khôi phục luồng reset/cảnh báo cũ. Profile `esp32s3_legacy_model` là bản 36 feature khác, không dùng thay rollback shared32 này.
 
 Kiểm phần mềm và trạng thái nạp thực tế nằm tại [biên bản kiểm tra](../verification/model-selection-release-20261203.json). Nếu Windows chưa nhận cổng ESP, không coi source mới là firmware đã chạy trên board. Chỉ đo độ trễ ESP và kiểm trên cổ tay sau khi nạp thật; chưa có cơ sở khẳng định accuracy thực tế đã tăng.
+
+Đã đẩy nhánh `feature/shared-model-selection`, [PR nháp #26 vào dev](https://github.com/namtrungdn310/ASD-EASE/pull/26). Nhánh dựa trên nền PR25 chưa merge; không tự merge vào dev/main. Kiểm trạng thái CI của đúng commit head tại [Checks](https://github.com/namtrungdn310/ASD-EASE/pull/26/checks). Các file Word/ảnh cá nhân ngoài phạm vi được giữ ở local.

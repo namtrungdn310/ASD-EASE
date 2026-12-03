@@ -306,7 +306,8 @@
   "raw_or_labels_modified": false,
   "rr_kalman_sensor_settings_modified": false,
   "ci": {
-    "status": "PENDING",
-    "note": "Local verification does not replace GitHub Actions on the final commit."
+    "status": "TRACK_ON_PULL_REQUEST",
+    "url": "https://github.com/namtrungdn310/ASD-EASE/pull/26/checks",
+    "note": "Local checks do not assert a remote CI result. Check the exact current PR head; model/runtime source hashes are recorded above."
   }
 }
