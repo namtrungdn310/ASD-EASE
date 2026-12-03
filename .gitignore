@@ -45,6 +45,7 @@ ai/.generated/
 /ai/data/processed/shared-stress/
 /ai/models/shared-stress-study-*/
 /ai/models/system-hardening-study-*/
+/ai/models/shared-model-selection-v2/
 .pio/
 .vscode/
 mosquitto/config/password.txt
