@@ -38,3 +38,4 @@ Dữ liệu hiện có:3.854 cửa sổ/32 feature; WESAD3.107, REAL707, THCS40;
 
 - Điểm xuất phát: working tree chỉ có file cá nhân chưa tracked; không đưa vào commit. Đã kiểm số lượng3.854/20 nhóm từ loader hiện tại.
 - Đang triển khai giao thức/tests trước chạy benchmark. Kết quả và quyết định sẽ lưu tài liệu20 riêng, không sửa bảng lịch sử.
+- Đã chạy đủ 15 fold ngoài, khóa chọn Logistic Regression và chạy notebook16 fit/export/parity. [Báo cáo kết quả](20-LR-EXTRATREES-SELECTION.md). Giao thức/tiêu chí phía trên được giữ nguyên; bổ sung build thứ bảy `esp32s3_shared_v1` để kiểm rollback forest qua cùng lifecycle.

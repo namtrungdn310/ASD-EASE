@@ -1,6 +1,6 @@
 # Đặc tả API và dữ liệu thiết bị
 
-**Hiện hành — 03/12/2026:** firmware `0.5.0-shared32-rr`, schema1.3, model `shared_stress_all15_wesad_refit_v1`; thông tin mới nhất nằm ở mục **Bổ sung hardening** cuối tài liệu. Các ghi chú “hiện tại/đang chạy” phiên bản0.3.x bên dưới là lịch sử thử nghiệm, không phải cấu hình phát hành này. Model dùng cửa sổ60s, bước10s; telemetry khoảng1Hz. Driver PPG chip200Hz/avg4 → FIFO50Hz, IMU50Hz, GSR20Hz. Trên ESP đã quan sát khoảng50,10/50,10/20,03Hz trong một lượt ngắn; không dùng số đó để khẳng định mọi điều kiện đều đạt.
+**Hiện hành — 03/12/2026:** firmware nguồn `0.5.3-shared32-rr`, schema1.3, LR `shared_lr_all15_wesad_v2`; xem [so sánh model](ml/20-LR-EXTRATREES-SELECTION.md) và [lifecycle3](contracts/MEASUREMENT_LIFECYCLE_V3.md). Ngưỡng lớp lấy từ manifest model hiện hành (0,76), tách khỏi policy ứng dụng 80/90–65/85. Backend theo dõi thêm phiên bản model/feature/policy khi xác nhận cảnh báo; không nối hai inference của hai model khác nhau. Các ghi chú Extra Trees/0.3.x/0.5.0 bên dưới là lịch sử. Model dùng cửa sổ60s, bước10s; telemetry khoảng1Hz. Giữ driver PPG chip200Hz/avg4 → FIFO50Hz, IMU50Hz, GSR20Hz. Phiên bản source không thay bằng chứng đã nạp board.
 
 **Cập nhật 02/12/2026 — báo cáo AI:** API lịch sử, SQLite v2, scope thiết bị/phiên/boot và phân biệt giờ nhận với thời gian thiết bị được mô tả tại [Nhóm 1 — dữ liệu báo cáo](AI_REPORT_DATA_INTEGRITY.md). Không thay telemetry wire/schema firmware trong thay đổi này; lịch sử thiếu không được dựng số đo/lý do thay thế.
 

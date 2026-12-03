@@ -1,5 +1,7 @@
 # Bàn giao vòng đời đo, cảnh báo và dữ liệu
 
+**Cập nhật chọn model 03/12/2026:** mặc định nguồn đã chuyển sang LR `shared_lr_all15_wesad_v2`, firmware 0.5.3, ngưỡng lớp nhị phân 0,76. [Báo cáo so sánh và đồng bộ](ml/20-LR-EXTRATREES-SELECTION.md). Thêm scope model/feature/policy cho xác nhận cảnh báo; các logic vòng đời bên dưới giữ nguyên. Các số model Extra Trees/firmware 0.5.2 trong biên bản này là mốc trước khi chọn lại; xem biên bản mới để biết phần nào đã kiểm/nạp thực tế.
+
 Ngày03/12/2026. Theo [kế hoạch](SYSTEM_LIFECYCLE_RECONCILIATION_PLAN.md) và [nhật ký](SYSTEM_LIFECYCLE_EXECUTION.md). Kết quả phần mềm và các việc cần thiết bị được ghi riêng; build thành công không đồng nghĩa đã nạp ESP hoặc tăng accuracy.
 
 ## Các hành vi đã nối lại

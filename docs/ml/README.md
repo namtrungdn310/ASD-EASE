@@ -1,5 +1,7 @@
 # Chuẩn bị machine learning
 
+**Hiện hành 03/12/2026:** so sánh lại LR/Extra Trees bằng cùng repeated nested GroupCV trên 3.854 cửa sổ. Chọn **Logistic Regression — `shared_lr_all15_wesad_v2`**, ngưỡng lớp 0,76; firmware nguồn 0.5.3. Policy 80/90–65/85 và vòng đời 60s/10s/5,2s/15s giữ nguyên. Xem [kết quả, giới hạn và tích hợp](20-LR-EXTRATREES-SELECTION.md), notebook [15](../../ai/notebooks/15-paired-lr-extratrees-selection.ipynb)/[16](../../ai/notebooks/16-selected-model-refit-export.ipynb). Các mốc Extra Trees bên dưới là lịch sử nghiên cứu, không phải model mặc định mới.
+
 Thực hiện từng bước. Bảng này theo dõi công việc ML hiện tại, không thay bảng phase hoặc kế hoạch nhánh tích hợp.
 
 **Mốc mới nhất 02/12/2026:** theo yêu cầu dùng toàn bộ dữ liệu đang có, đã chạy notebook13 để fit bản cuối Extra Trees32feature/ngưỡng0,44 trên3.854cửa sổ WESAD+REAL+THCS. Export C++ khớp Python trên4.367vector,106test ML đạt; model chưa nạp ESP. Tổng notebook07–13 có139codecell. Xem [bản cuối và bước tích hợp](17-FINAL-ALL-DATA-REFIT.md). Không cần tổ chức đợt thu mới trước bước tích hợp; khi thu bổ sung tự chọn/nhập mã trong khung hiện có, không ép bắt đầu từ REAL_P04. Các bước1–5 dưới đây là lịch sử WESAD; D0–N8 là quy trình nhiều nguồn hiện tại.

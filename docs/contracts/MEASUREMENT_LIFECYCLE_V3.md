@@ -1,12 +1,12 @@
 # Vòng đời đo và cảnh báo shared32
 
-Phiên bản vận hành: firmware **0.5.2-shared32-rr**, telemetry **1.3**, lifecycle **3**, policy **shared-alert-v2**. Model và feature không đổi. Hợp đồng này thay phần hành vi cảnh báo tương ứng của policy cũ; không viết lại dữ liệu lịch sử.
+Phiên bản nguồn hiện hành: firmware **0.5.3-shared32-rr**, telemetry **1.3**, lifecycle **3**, policy **shared-alert-v2**; model **shared_lr_all15_wesad_v2**. Feature và hành vi vòng đời giữ nguyên. [Bằng chứng chọn model](../ml/20-LR-EXTRATREES-SELECTION.md). Không viết lại dữ liệu lịch sử; số phiên bản source không chứng minh đã nạp board.
 
 ## Phân biệt ba kết quả
 
-- `raw_probability`: xác suất từ Extra Trees hiện tại, chưa áp policy cảnh báo.
-- `model_class`: lớp nhị phân nghiên cứu với ngưỡng0,44. Không phải mức độ nghiêm trọng.
-- `prediction.state` và `lifecycle.tier`: trạng thái ứng dụng sau hysteresis do Trung chốt. Xác suất47% có thể thuộc lớp model1 nhưng Dashboard vẫn **Bình thường**.
+- `raw_probability`: xác suất thô từ model đang chạy, chưa áp policy cảnh báo.
+- `model_class`: lớp nhị phân nghiên cứu; ngưỡng trong manifest hiện hành là0,76 cho LR, còn Extra Trees lịch sử là0,44. Không phải mức độ nghiêm trọng.
+- `prediction.state` và `lifecycle.tier`: trạng thái ứng dụng sau hysteresis do Trung chốt. LR có xác suất47% thuộc lớp0 và Dashboard **Bình thường**; Extra Trees cũ có thể trả lớp1 tại cùng xác suất. Giữ phiên bản khi đọc lịch sử.
 
 Quyết định policy dùng số nguyên `probability_ppm = floor(p × 1.000.000 + 0,5)`. `prediction.probability = probability_ppm / 1.000.000`; chỉ làm tròn phần trăm khi hiển thị. Độ phân giải policy là0,0001 điểm phần trăm, không lấy số phần trăm nguyên trên UI để ra quyết định. Fixtures biên dùng chung: [alert_policy_v2.json](alert_policy_v2.json).
 
@@ -26,7 +26,7 @@ Giữ các trường v2: `version`, `window_seconds`, `next_inference_ms`, `obse
 
 `window_end ≤ evaluated_at ≤ observed_at`. READY cần cửa sổ60s và inference thật. WARMING/WAITING không có probability/tier cũ; GRACE có thể giữ kết quả trước kèm tuổi, nhưng không chạy model hoặc xác nhận cảnh báo mới.
 
-Các packet mẫu [lifecycle_v3_examples.json](lifecycle_v3_examples.json) được serializer C++ xuất trực tiếp, không viết lại bằng Python. CI kiểm lại C++→Pydantic và frontend giải mã chính các packet đó.
+Các packet mẫu lịch sử [lifecycle_v3_examples.json](lifecycle_v3_examples.json) và [packet LR hiện hành](lifecycle_v3_selected_example.json) được serializer C++ xuất trực tiếp, không viết lại bằng Python. CI kiểm C++→Pydantic/DB, MQTT→WebSocket và frontend giải mã các packet đó. Bộ đếm HIGH backend/FE phải cùng device/session/boot/measurement và model/feature/policy; đổi phiên bản hủy bộ đếm chưa xác nhận, giữ cảnh báo cũ chưa ACK.
 
 ## Vòng đời
 

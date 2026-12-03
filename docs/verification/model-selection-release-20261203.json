@@ -1,0 +1,312 @@
+{
+  "date": "2026-12-03",
+  "timezone": "Asia/Saigon",
+  "generated_at_utc": "2026-12-03T07:35:46.410507+00:00",
+  "source_commit": "7dbacd98044fdf11d11f6a0343955be1f7f0e406",
+  "source_files_sha256_lf": {
+    "ai/edge_firmware/include/processing/shared_edge_ai.h": "fa03bbcf758d52d1163b32a5e8b206e144636dc4b3062b981c0f040c4df87c2c",
+    "ai/edge_firmware/include/shared_model_active.h": "3f3c748923c5138d1137b8be1deaef5a167bb0946775ab184c4d59dd4f342b6c",
+    "ai/edge_firmware/include/model_generated_shared_v2.h": "e1037d3694d1fc3d190f5028212a6c46f19d4358d4efa285d37df32164635b02",
+    "ai/tests/test_shared_runtime.py": "2a3c0c2e0468f72d8a73bfd1bc9dd6053fdd53ce48e5dfa98e7ce0226f891b0d",
+    "backend/app/services/teacher_alert_service.py": "9c623f58dc5081dd44238343dadc8649b526b3d1206dc0b9357a8bdb1a3ba3a0",
+    "frontend/src/components/PredictionPanel.tsx": "ae201db93740547ce09747574ed9f2dd9c5bf2ec51d42a415477d72a3a73a587",
+    "scripts/check_selected_shared_model.py": "ff5816ae709152025f4429df440e6dba00cd4e1d0bc508c1885eb3879b511f49",
+    "docs/contracts/lifecycle_v3_selected_example.json": "2179ff3fb09f1c675d45af966bd9bf72fe9b9e3481656664a7ead113915fc551"
+  },
+  "model_version": "shared_lr_all15_wesad_v2",
+  "firmware_source": "0.5.3-shared32-rr",
+  "model_sha256": "7a683c3435444a73172d38d85c6eeefe05f806d9891e62487e1b98d4cef27528",
+  "class_threshold": 0.76,
+  "application_policy": "shared-alert-v2; unchanged",
+  "software_checks_passed": true,
+  "checks": [
+    {
+      "name": "backend",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 25.765,
+      "log": "backend.log",
+      "local_log_sha256": "0a38a60d9c5580b3da99326401b9ef44463b405cf2990cd4e09c14ea325fd9f3"
+    },
+    {
+      "name": "ai",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": null,
+      "log": "model-selection-ai-final.log",
+      "initial_failure": "Runtime probe had moved to active LR while its Python test still loaded historical forest; corrected reference and reran full AI suite.",
+      "local_log_sha256": "e1687923baee5b060ecc22eb184e4878444209c8c25ad0ea1516f81c43ef0c1b"
+    },
+    {
+      "name": "frontend",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 6.5,
+      "log": "frontend.log",
+      "local_log_sha256": "d6195c91505768c696b0ae51120b169e188dc6bc919c0301ff12415c1eca5317"
+    },
+    {
+      "name": "launcher",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 0.125,
+      "log": "launcher.log",
+      "local_log_sha256": "b12bfd4367ffff1f13ca1a25256b1d810edd098a89bf96159a83acccbfc02be7"
+    },
+    {
+      "name": "frontend-build",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 1.625,
+      "log": "frontend-build.log",
+      "local_log_sha256": "fd3d171606c401b17f3df5702c2e11687e8f4239d780d1567c4d761aeabfea55"
+    },
+    {
+      "name": "check-firmware-headers",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 17.375,
+      "log": "check-firmware-headers.log",
+      "local_log_sha256": "c89dcef11255920dca990744dc8968866829d39f8a4a8d99ebb54623e3645873"
+    },
+    {
+      "name": "check_edge_ai_integration",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 2.422,
+      "log": "check_edge_ai_integration.log",
+      "local_log_sha256": "9016f0728dcbb9440be40702a67ab61968c548e1def058f0a60f9921f2e0efc7"
+    },
+    {
+      "name": "check_feature_pipeline",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 1.235,
+      "log": "check_feature_pipeline.log",
+      "local_log_sha256": "5d06844b4e2f3b32e6e85984a25a5928e997382359eecad3f20b95c67fe179cf"
+    },
+    {
+      "name": "check_hr_filter_recovery",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 0.64,
+      "log": "check_hr_filter_recovery.log",
+      "local_log_sha256": "f52b05b4230134ab560a7083a600d153b6ab5cdb313f21c5be714bc579e472d0"
+    },
+    {
+      "name": "check_shared_runtime",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 1.844,
+      "log": "check_shared_runtime.log",
+      "local_log_sha256": "7afc5f01090ba2f088a6b814e3edff4207f85f8e22a2e495a0aac330f89aa12a"
+    },
+    {
+      "name": "check_selected_shared_model",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 0.953,
+      "log": "check_selected_shared_model.log",
+      "local_log_sha256": "454d76eb8e389da7a3f5daa57013066f9b4f1987945ab4b14199ccc424b22562"
+    },
+    {
+      "name": "check_alert_policy",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 0.766,
+      "log": "check_alert_policy.log",
+      "local_log_sha256": "1778d22ad683238109249d03ab30ecea81695b2876f36c959d056223587af148"
+    },
+    {
+      "name": "check_ppg_acquisition",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 0.531,
+      "log": "check_ppg_acquisition.log",
+      "local_log_sha256": "eaff206af3f6cffed453b82a91292ca6b769597653e063d57b1e990bdd0ee47a"
+    },
+    {
+      "name": "test_capture_ppg_trace",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 0.297,
+      "log": "test_capture_ppg_trace.log",
+      "local_log_sha256": "79480dad1267cdad1e97c5fca57797a5c163761daa447f06b803fdd431bbd760"
+    },
+    {
+      "name": "check_sensor_drivers",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 5.703,
+      "log": "check_sensor_drivers.log",
+      "local_log_sha256": "4687b8c70f09ca591cdc2074234a1f52c3b700ca72665e42a84d6688bc3509e4"
+    },
+    {
+      "name": "check_measurement_quality",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 4.281,
+      "log": "check_measurement_quality.log",
+      "local_log_sha256": "84e6de516ec50af60905f3ab1941e3d2786bbc52f73e59f8983286f330217fa1"
+    },
+    {
+      "name": "check_raw_recorder",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 1.969,
+      "log": "check_raw_recorder.log",
+      "local_log_sha256": "924c82603c613c47e12bab16f31c5294e3ca1235362cd6e509b32e9971439e15"
+    },
+    {
+      "name": "check_ppg_hybrid_driver",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 1.328,
+      "log": "check_ppg_hybrid_driver.log",
+      "local_log_sha256": "99ca5ef54aa7a3480150e0546f8e9db12f9cffee8f88c196587a321e88f4f32e"
+    },
+    {
+      "name": "check_ppg_hybrid_driver-tracker",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 1.203,
+      "log": "check_ppg_hybrid_driver-tracker.log",
+      "local_log_sha256": "99ca5ef54aa7a3480150e0546f8e9db12f9cffee8f88c196587a321e88f4f32e"
+    },
+    {
+      "name": "check_firmware_protocol",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 3.453,
+      "log": "check_firmware_protocol.log",
+      "local_log_sha256": "51532c77878275598e1b04f959b7325b6085becd61b5293048c1f62a3b584931"
+    },
+    {
+      "name": "check-mock-transport",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 6.406,
+      "log": "check-mock-transport.log",
+      "local_log_sha256": "6240a7b16b300b10b49696d57f36d8a6530d729256b8e1b44a91c6a76735988d"
+    },
+    {
+      "name": "check_mqtt_integration",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 11.578,
+      "log": "check_mqtt_integration.log",
+      "local_log_sha256": "6577909d7fa5b0f092edfb6f9ec8e32013ee7b593f8e6b21cfd6adcbd1b3c516"
+    },
+    {
+      "name": "check_mqtt_integration-native",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 13.5,
+      "log": "check_mqtt_integration-native.log",
+      "local_log_sha256": "b7a24799b24b0d383229f44e5792ed09085f2701a4b8a7f3150dcd2557606273"
+    },
+    {
+      "name": "audit_hardening_release",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 1.422,
+      "log": "audit_hardening_release.log",
+      "local_log_sha256": "d82981762617d74138468240ef81b0934f74cfde10dce704b6db75dd34d4d59b"
+    },
+    {
+      "name": "firmware-profiles",
+      "status": "PASS",
+      "exit_code": 0,
+      "wall_seconds": 337.282,
+      "log": "firmware-profiles.log",
+      "local_log_sha256": "cebc2a7ca23a745bc186cca09c6528a9867942fd9f54beb9d40e6c12218de774"
+    }
+  ],
+  "counts": {
+    "backend": 215,
+    "ai": 169,
+    "frontend": 127,
+    "launcher": 3
+  },
+  "firmware_profiles": [
+    {
+      "name": "esp32s3_supermini",
+      "status": "PASS",
+      "duration": "00:00:46.168"
+    },
+    {
+      "name": "esp32s3_network_check",
+      "status": "PASS",
+      "duration": "00:00:44.964"
+    },
+    {
+      "name": "esp32s3_serial_check",
+      "status": "PASS",
+      "duration": "00:00:43.912"
+    },
+    {
+      "name": "esp32s3_hr_tracker",
+      "status": "PASS",
+      "duration": "00:00:50.596"
+    },
+    {
+      "name": "esp32s3_shared_check",
+      "status": "PASS",
+      "duration": "00:00:48.374"
+    },
+    {
+      "name": "esp32s3_shared_v1",
+      "status": "PASS",
+      "duration": "00:00:55.693"
+    },
+    {
+      "name": "esp32s3_legacy_model",
+      "status": "PASS",
+      "duration": "00:00:47.079"
+    }
+  ],
+  "notebooks": [
+    {
+      "path": "ai/notebooks/15-paired-lr-extratrees-selection.ipynb",
+      "executed_cells": 20,
+      "errors": 0,
+      "sha256": "9d389efdde85f22e4cbddf2c0768f38538dc4709f5c478a7f3489de4d06171b3"
+    },
+    {
+      "path": "ai/notebooks/16-selected-model-refit-export.ipynb",
+      "executed_cells": 5,
+      "errors": 0,
+      "sha256": "161554cb265f1d3c099c0b888595232c491b886c0f7f5dd30767cbeab11c0dad"
+    }
+  ],
+  "numerical_parity": {
+    "export_vectors": 4370,
+    "export_class_mismatches": 0,
+    "export_max_probability_error": 7.771561172376096e-16,
+    "public_manifest_probes": 1038,
+    "public_manifest_class_mismatches": 0,
+    "real_snapshot_replay": {
+      "model_version": "shared_lr_all15_wesad_v2",
+      "class_threshold": 0.76,
+      "snapshot_groups": 25,
+      "windows": 815,
+      "class_mismatches": 0,
+      "feature_max_absolute_error": 1.1368683772161603e-13,
+      "probability_max_absolute_error": 3.4416913763379853e-15,
+      "claim": "Numerical pipeline parity on existing data, not new participant accuracy"
+    }
+  },
+  "physical_esp": false,
+  "esp_flashed": false,
+  "esp_latency_measured": false,
+  "browser_visual": false,
+  "real_telegram": false,
+  "hardware_note": "No serial port detected; user confirmed not available to connect ESP now. Firmware build and native MQTT integration are software evidence only.",
+  "independent_accuracy_claim": false,
+  "raw_or_labels_modified": false,
+  "rr_kalman_sensor_settings_modified": false,
+  "ci": {
+    "status": "PENDING",
+    "note": "Local verification does not replace GitHub Actions on the final commit."
+  }
+}

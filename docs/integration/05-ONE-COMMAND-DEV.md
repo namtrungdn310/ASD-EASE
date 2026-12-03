@@ -1,6 +1,6 @@
 # Chạy local: mở web trước, kết nối thiết bị khi cần
 
-**Cập nhật 03/12/2026:** nguồn firmware shared32 mới là0.5.2, lifecycle3/policy `shared-alert-v2`. Xem [hợp đồng hiện hành](../contracts/MEASUREMENT_LIFECYCLE_V3.md) và [nhật ký triển khai/kiểm tra](../SYSTEM_LIFECYCLE_EXECUTION.md). Bản đã nạp trên board phải được kiểm riêng; không suy từ phiên bản source.
+**Cập nhật 03/12/2026:** nguồn firmware shared32 mới là0.5.3, model LR `shared_lr_all15_wesad_v2`, lifecycle3/policy `shared-alert-v2`. Xem [kết quả chọn model](../ml/20-LR-EXTRATREES-SELECTION.md), [hợp đồng hiện hành](../contracts/MEASUREMENT_LIFECYCLE_V3.md) và [nhật ký vòng đời](../SYSTEM_LIFECYCLE_EXECUTION.md). Bản đã nạp trên board phải được kiểm riêng; không suy từ phiên bản source. Lệnh mở web không tự nạp model mới.
 
 Launcher đồng bộ thêm token raw DEVICE và cổng HTTP LAN8003 vào header local. Không đổi Wi-Fi người dùng đã nhập, không đưa secret vào Git, không tự nạp ESP. Khi chạy firmware mới, raw đi HTTP riêng; dữ liệu Dashboard tiếp tục MQTT→backend→WebSocket. Cổng browser/API loopback8002 giữ nguyên. Nếu chặn bởi Windows Firewall, chỉ cho phép TCP8003 trên mạng Private/phạm vi LAN cần dùng; không tắt toàn bộ tường lửa.
 
