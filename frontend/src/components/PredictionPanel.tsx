@@ -338,7 +338,7 @@ export function PredictionPanel({
   return <section className="prediction-panel" aria-labelledby="prediction-heading">
     <div className="prediction-header">
       <PanelTitle id="prediction-heading" icon={BrainCircuit}>Dự đoán AI</PanelTitle>
-      <span className="prediction-status" data-active={live && (hasModel || synthetic)}>{status}</span>
+      <span className="prediction-status" data-active={live && (hasModel || synthetic)} data-waiting-for-wear={status === "Chờ đo"}>{status}</span>
     </div>
     <div className="prediction-body">
       <div className="prediction-current">

@@ -120,6 +120,7 @@
   .prediction-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 17px 20px; border-bottom: 1px solid #edf1f6; }
   .prediction-status { color: #627086; background: #f0f3f8; padding: 5px 9px; border-radius: 6px; }
   .prediction-status[data-active="true"] { color: #186447; background: #f0f3f8; border: 1px solid #d8e2dc; }
+  .prediction-status[data-waiting-for-wear="true"] { color: #855315; background: #fff7e8; border-color: #f2dfb8; }
   .prediction-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
   .prediction-current { padding: 22px 20px; min-width: 0; }
   .prediction-readings { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 18px; margin: 0; }
