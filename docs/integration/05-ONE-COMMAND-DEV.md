@@ -6,6 +6,8 @@ Launcher đồng bộ thêm token raw DEVICE và cổng HTTP LAN8003 vào header
 
 Nút **Đối tượng** cho chọn/nhập mã người đeo và bắt đầu người mới; thao tác chờ ACK ESP. Gán nhãn lượt đã thu là bước riêng, có thể gán toàn lượt hoặc theo các khoảng thời gian. Không lấy dự đoán AI làm nhãn tự động.
 
+Kết nối/F5 không tự mở khung gán nhãn của lượt cũ đang chờ. FE chỉ tự nhắc khi đã thấy lượt đúng người đo/phiên bản hiện tại ở trạng thái đang thu rồi lượt đó kết thúc trong lần theo dõi này. Dữ liệu cũ vẫn giữ ở backend; mở lại qua **Đối tượng → Gán nhãn lượt đã thu**. Poll nền không đóng biểu mẫu bạn đang nhập. Đây là vòng đời gán nhãn, độc lập hiệu chuẩn AI60s; không cần nạp firmware để nhận bản sửa giao diện này.
+
 `npm run dev` chỉ chuẩn bị broker/backend và mở Dashboard. ESP không cần cắm USB để mở trang. Trên web, chọn thiết bị đã đăng ký rồi bấm **Kết nối**; trạng thái chỉ chuyển thành **Đã kết nối** sau khi Dashboard nhận telemetry DEVICE mới của đúng thiết bị. Nếu quá15giây chưa có gói, trang báo nguyên nhân cần kiểm tra và cho phép thử lại.
 
 **Ngắt kết nối** dừng riêng luồng theo dõi của trang này. Nó không gửi lệnh tới ESP, không ngắt Wi-Fi/MQTT và không dừng phiên tự động trên backend. Phiên vẫn được backend tạo/tiếp tục khi ESP đồng bộ như trước.

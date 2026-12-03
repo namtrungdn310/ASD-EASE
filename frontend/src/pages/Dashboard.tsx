@@ -38,7 +38,7 @@ export function Dashboard() {
     setPage(next);
   };
   const live = connectionStatus === "live";
-  const { pendingCapture, dismissCapture, captureError, reviewCapture } = useDatasetCapture(telemetry, live);
+  const { pendingCapture, dismissCapture, captureError, reviewCapture } = useDatasetCapture(telemetry, monitoring);
   const [showTeacherModal, setShowTeacherModal] = useState(false);
   const [alertSnapshot, setAlertSnapshot] = useState<AlertStatusResponse | null>(null);
   const alertDeviceScope=useRef(selectedDeviceId);
