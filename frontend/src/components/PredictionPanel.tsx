@@ -288,7 +288,10 @@ export function PredictionPanel({
   const displayState = effectiveState ?? telemetry?.prediction.state;
   const baseEval = computeLiveStressEvaluation(telemetry, points, live, activeModel, displayState);
   const trackerMatches=alertTracker?.device_id===deviceId && alertTracker?.session_id===telemetry?.session_id && alertTracker?.fresh!==false &&
-    (lifecycle?.version!==3 || alertTracker?.measurement_id===lifecycle.measurement_id);
+    (lifecycle?.version!==3 || (alertTracker?.measurement_id===lifecycle.measurement_id &&
+      alertTracker?.model_version===telemetry?.model_version &&
+      alertTracker?.feature_version===telemetry?.inference?.feature_version &&
+      alertTracker?.policy_version===telemetry?.inference?.policy_version));
   const stressEval=trackerMatches?{...baseEval,highHoldSeconds:alertTracker?.high_hold_seconds??0,
     holdTargetSeconds:alertTracker?.hold_threshold_seconds??10}:baseEval;
   const alert = live && (hasModel || synthetic) && displayState === "ATTENTION";

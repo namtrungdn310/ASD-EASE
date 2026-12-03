@@ -64,7 +64,11 @@ def audit():
     numeric = refit.numeric_parity()
     assert numeric['native']['class_mismatches'] == 0
     assert numeric['native']['max_probability_error'] <= 2e-12
-    return {'status': 'PASS', 'model_sha256': lock['model_sha256'],
+    active=json.loads((ROOT/'ai/edge_firmware/include/model_generated_shared_active.json').read_text())
+    if digest(ROOT/'ai/edge_firmware/include/model_generated_shared_v2.h')!=active['header_sha256']:
+        raise ValueError('Active selected header differs')
+    return {'status': 'PASS', 'model_sha256': active['model_sha256'],
+            'model_version':active['model_version'],'historical_model_sha256':lock['model_sha256'],
             'frozen_files_verified': len(checked), 'notebooks_verified': len(notebooks),
             'authorized_runtime_changes': changes, 'production_changed': True,
             'historical_reports_rewritten': False, 'fresh_accuracy_claim': False}

@@ -96,3 +96,17 @@ def test_unacknowledged_alert_survives_measurement_change_and_does_not_claim_new
         await manager.observe_telemetry(InboundTelemetry.model_validate(frame(90000,3,measurement='2',tier='NONE',probability=.47)).telemetry(),boot_id='BOOT')
         assert manager.status_snapshot('UNIT-DEVICE')['tracker']['active_alert']['student_calmed'] is False
     asyncio.run(scenario())
+
+
+def test_high_confirmation_cannot_join_results_from_two_model_versions(tmp_path):
+    manager=TeacherAlertManager(config_path=tmp_path/'unused.json')
+    manager._schedule_telegram=lambda item:None
+    async def observe(at,sequence,version):
+        p=frame(at,sequence);p['model_version']=version
+        return await manager.observe_telemetry(InboundTelemetry.model_validate(p).telemetry(),boot_id='BOOT')
+    async def scenario():
+        for at in range(70000,80000,1000):assert await observe(at,1,'OLD-MODEL') is None
+        for at in range(80000,90000,1000):assert await observe(at,2,'shared_lr_all15_wesad_v2') is None
+        alert=await observe(90000,3,'shared_lr_all15_wesad_v2')
+        assert alert is not None and alert.model_version=='shared_lr_all15_wesad_v2'
+    asyncio.run(scenario())

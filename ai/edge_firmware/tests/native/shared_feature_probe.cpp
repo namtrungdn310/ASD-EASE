@@ -1,5 +1,5 @@
 #include "processing/shared_features.h"
-#include "model_generated_shared_v1.h"
+#include "shared_model_active.h"
 #include <iostream>
 #include <iomanip>
 #include <sstream>
@@ -20,7 +20,7 @@ int main(){
     else if(op=="probe"){
       double output[32];features.extract(output);
       for(double v:output)std::cout<<v<<' ';
-      std::cout<<shared_model::predict(output)<<'\n';
+      std::cout<<active_shared_model::predict(output)<<'\n';
     }
   }
 }

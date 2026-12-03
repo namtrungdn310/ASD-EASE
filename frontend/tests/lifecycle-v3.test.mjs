@@ -39,6 +39,15 @@ test('actual C++ lifecycle packets decode without editing their values for the f
   assert.equal(packets.length,2);for(const p of packets)assert.ok(parseTelemetry(JSON.stringify(p)));
   assert.equal(packets[1].prediction.state,'NORMAL');assert.equal(packets[1].inference.lifecycle.model_class,1);
 });
+test('selected LR packet keeps its model metadata and tier; model changes reset the chart stream',()=>{
+  const selected=JSON.parse(readFileSync(new URL('../../docs/contracts/lifecycle_v3_selected_example.json',import.meta.url),'utf8'))[0];
+  const p=parseTelemetry(JSON.stringify(selected));assert.ok(p);
+  assert.equal(p.model_version,'shared_lr_all15_wesad_v2');
+  const before={...p,model_version:'shared_stress_all15_wesad_refit_v1',timestamp_ms:p.timestamp_ms-1000};
+  const old=updateTelemetryStream(null,before,100);
+  const next=updateTelemetryStream(old,p,200);assert.equal(next.points.length,1);
+  assert.equal(next.telemetry.inference.policy_version,'shared-alert-v2');
+});
 test('strict v3 timeline, state, precision and version never degrade to legacy decoding',()=>{
   const cases=[p=>p.inference.lifecycle.version='3',p=>p.inference.lifecycle.window_seconds=0,
     p=>p.inference.lifecycle.window_start_boot_ms=20000,p=>p.prediction.probability=.9,
@@ -72,10 +81,14 @@ test('HR15s age is based on actual beat time, not repeated fresh telemetry',()=>
 });
 test('modern HIGH uses matching backend confirmation, while changing tier does not restart warmup',()=>{
   const p=packet();p.prediction={state:'ATTENTION',probability:.87};p.inference.lifecycle.tier='HIGH';p.inference.lifecycle.probability_ppm=870000;
-  const tracker={device_id:p.device_id,session_id:p.session_id,measurement_id:'1',high_hold_seconds:10,hold_threshold_seconds:10,fresh:true,confirmation_pending:true};
+  const tracker={device_id:p.device_id,session_id:p.session_id,measurement_id:'1',high_hold_seconds:10,hold_threshold_seconds:10,fresh:true,confirmation_pending:true,
+    model_version:p.model_version,feature_version:p.inference.feature_version,policy_version:p.inference.policy_version};
   const html=renderToStaticMarkup(React.createElement(PredictionPanel,{telemetry:p,points:[],live:true,alertTracker:tracker}));
   assert.ok(html.includes('Mức cao'));assert.ok(html.includes('Chờ kết quả AI tiếp theo xác nhận'));
   assert.ok(!html.includes('Đang hiệu chuẩn'));
+  const stale=renderToStaticMarkup(React.createElement(PredictionPanel,{telemetry:p,points:[],live:true,
+    alertTracker:{...tracker,model_version:'ANOTHER-MODEL'}}));
+  assert.ok(stale.includes('Đang đồng bộ'));
 });
 test('a late save and summary for capture A cannot set capture B label or close B',async()=>{
   const {JSDOM}=await import('jsdom');const {createRoot}=await import('react-dom/client');

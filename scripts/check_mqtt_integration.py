@@ -106,6 +106,7 @@ async def verify(base, environment, directory, port, passwords, container, backe
                     # serializer in check_measurement_quality; only the transport
                     # identity/session/time envelope is adapted for this harness.
                     examples=json.loads((ROOT/'docs/contracts/lifecycle_v3_examples.json').read_text())
+                    examples+=json.loads((ROOT/'docs/contracts/lifecycle_v3_selected_example.json').read_text())
                     injected=-1
                     for example in examples:
                         injected=max(injected+1,device.timestamp()+1)
@@ -116,6 +117,7 @@ async def verify(base, environment, directory, port, passwords, container, backe
                             if (received.get('inference') or {}).get('policy_version')=='shared-alert-v2':break
                         assert received['inference']==sent['inference']
                         assert received['prediction']==sent['prediction']
+                        assert received['model_version']==sent['model_version']
                     print('PASS actual C++ lifecycle3 warmup/READY -> authenticated broker -> DB -> WS, unchanged policy/class metadata')
                 epoch = device.epoch
                 generation = device.generation

@@ -17,5 +17,10 @@ def main():
             '-I',str(FIRMWARE/'tests/native/stubs'),'-I',str(FIRMWARE/'include'),
             str(FIRMWARE/'tests/native/shared_runtime_test.cpp'),'-o',str(exe)],check=True)
         subprocess.run([str(exe)],check=True)
+        subprocess.run([compiler,'-std=c++17','-O2','-Wall','-Wextra','-Werror','-DASD_SHARED_MODEL_V1=1',
+            '-I',str(FIRMWARE/'tests/native/stubs'),'-I',str(FIRMWARE/'include'),
+            str(FIRMWARE/'tests/native/shared_runtime_test.cpp'),'-o',str(exe)],check=True)
+        subprocess.run([str(exe)],check=True)
+        print('PASS shared32 lifecycle with active selected model and explicit historical forest rollback')
 
 if __name__=='__main__':main()

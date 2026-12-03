@@ -45,14 +45,16 @@ def main():
     reference=np.array([[np.nan if v is None else v for v in row] for row in expected])
     np.testing.assert_allclose(actual[:,:32],reference,atol=1e-10,rtol=1e-10,equal_nan=True)
     import joblib
-    model=ROOT/'ai/models/shared-stress-study-final-refit-v1/model.joblib'
-    manifest=json.loads((ROOT/'ai/edge_firmware/include/model_generated_shared_v1.json').read_text())
+    manifest=json.loads((ROOT/'ai/edge_firmware/include/model_generated_shared_active.json').read_text())
+    model=ROOT/'ai/models/shared-model-selection-v2/final/model.joblib'
     if hashlib.sha256(model.read_bytes()).hexdigest()!=manifest['model_sha256']:raise ValueError('Artifact changed')
     probability=joblib.load(model)['pipeline'].predict_proba(reference)[:,1]
     np.testing.assert_allclose(actual[:,32],probability,rtol=0,atol=1e-12)
-    mismatch=int(np.count_nonzero((actual[:,32]>=.44)!=(probability>=.44)))
+    threshold=manifest['class_threshold']
+    mismatch=int(np.count_nonzero((actual[:,32]>=threshold)!=(probability>=threshold)))
     if mismatch:raise ValueError('Decision mismatch')
-    report={'snapshot_groups':len(groups),'windows':len(reference),'class_mismatches':mismatch,
+    report={'model_version':manifest['model_version'],'class_threshold':threshold,
+        'snapshot_groups':len(groups),'windows':len(reference),'class_mismatches':mismatch,
         'feature_max_absolute_error':float(np.nanmax(np.abs(actual[:,:32]-reference))),
         'probability_max_absolute_error':float(np.max(np.abs(actual[:,32]-probability))),
         'claim':'Numerical pipeline parity on existing data, not new participant accuracy'}

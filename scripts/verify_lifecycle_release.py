@@ -24,6 +24,7 @@ def checks():
         ('scripts/check_edge_ai_integration.py',[]),
         ('scripts/check_feature_pipeline.py',['--report',str(OUTPUT/'feature-parity.json')]),
         ('scripts/check_hr_filter_recovery.py',[]),('scripts/check_shared_runtime.py',[]),
+        ('scripts/check_selected_shared_model.py',[]),
         ('scripts/check_alert_policy.py',[]),('scripts/check_ppg_acquisition.py',[]),
         ('scripts/test_capture_ppg_trace.py',[]),('scripts/check_sensor_drivers.py',[]),
         ('scripts/check_measurement_quality.py',[]),('scripts/check_raw_recorder.py',[]),
@@ -35,7 +36,7 @@ def checks():
         entries.append((name,ROOT,[python,script,*arguments]))
     entries.append(('firmware-profiles',ROOT,[python,'-m','platformio','run','-d','ai/edge_firmware',
         '-e','esp32s3_supermini','-e','esp32s3_network_check','-e','esp32s3_serial_check',
-        '-e','esp32s3_hr_tracker','-e','esp32s3_shared_check','-e','esp32s3_legacy_model']))
+        '-e','esp32s3_hr_tracker','-e','esp32s3_shared_check','-e','esp32s3_legacy_model','-e','esp32s3_shared_v1']))
     return entries
 
 def main():

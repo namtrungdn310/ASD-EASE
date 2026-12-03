@@ -121,7 +121,7 @@ jobs:
       # Native feature validation imports the existing offline data pipeline.
       # Match its pinned research dependencies; never skip the parity check.
       - run: python -m pip install platformio==6.2.0 -r backend/requirements.txt -r ai/requirements-notebooks.txt
-      - run: pio run -d ai/edge_firmware -e esp32s3_supermini -e esp32s3_network_check -e esp32s3_serial_check -e esp32s3_hr_tracker -e esp32s3_shared_check -e esp32s3_legacy_model
+      - run: pio run -d ai/edge_firmware -e esp32s3_supermini -e esp32s3_network_check -e esp32s3_serial_check -e esp32s3_hr_tracker -e esp32s3_shared_check -e esp32s3_legacy_model -e esp32s3_shared_v1
       - name: Validate shared and compatibility headers
         run: python .github/scripts/check-firmware-headers.py
       - name: Validate WESAD fallback, Kalman, default hybrid and C++ export parity
@@ -132,6 +132,7 @@ jobs:
         run: |
           python scripts/check_hr_filter_recovery.py
           python scripts/check_shared_runtime.py
+          python scripts/check_selected_shared_model.py
           python scripts/check_alert_policy.py
       - name: Validate PPG FIFO reader with delayed batches and I2C failures
         run: |

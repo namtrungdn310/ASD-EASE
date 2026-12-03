@@ -3,6 +3,9 @@ import { openLocalSession } from "../utils/localSession";
 import type { StressTier } from "../utils/stressTier";
 
 export interface TeacherAlertItem {
+  model_version?: string|null;
+  feature_version?: string|null;
+  policy_version?: string|null;
   measurement_id?:string|null;
   boot_id?:string|null;
   alert_id: string;
@@ -27,6 +30,9 @@ export interface TeacherAlertItem {
 }
 
 export interface DeviceAlertTrackerSnapshot {
+  model_version?: string|null;
+  feature_version?: string|null;
+  policy_version?: string|null;
   measurement_id?: string|null;
   last_inference_sequence?: number;
   confirmed_high_results?: number;

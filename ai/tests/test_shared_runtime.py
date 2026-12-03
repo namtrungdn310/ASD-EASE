@@ -1,4 +1,4 @@
-"""C++ completed-bin extractor and packaged forest against independent Python."""
+"""C++ completed-bin extractor and active model against independent Python."""
 import hashlib
 import json
 from pathlib import Path
@@ -48,14 +48,23 @@ def test_native_projection_matches_python_with_gaps_medians_and_reset(probe):
     actual=np.array([[float(v) for v in line.split()] for line in output.stdout.splitlines()])
     reference=np.array([[np.nan if v is None else v for v in row] for row in expected])
     np.testing.assert_allclose(actual[:,:32],reference,rtol=1e-11,atol=1e-11,equal_nan=True)
-    # Verify model parity when the locked artifact is available; CI still checks
-    # extraction/provenance without requiring personal training data.
-    model=ROOT/'ai/models/shared-stress-study-final-refit-v1/model.joblib'
+    # Active-model arithmetic is checked in CI without personal training data.
+    # The historical forest has separate provenance/rollback checks.
+    from scipy.special import expit
+    meta=json.loads((ROOT/'ai/edge_firmware/include/model_generated_shared_active.json').read_text())
+    linear=meta['linear'];missing=~np.isfinite(reference)
+    filled=np.where(missing,np.array(meta['medians']),reference)
+    inputs=np.column_stack((filled,missing[:,meta['indicators']]))
+    probability=expit(((inputs-np.array(linear['means']))/np.array(linear['scales']))@
+        np.array(linear['coefficients'])+linear['intercept'])
+    np.testing.assert_allclose(actual[:,32],probability,rtol=0,atol=1e-12)
+    threshold=meta['class_threshold']
+    assert np.array_equal(actual[:,32]>=threshold,probability>=threshold)
+    model=ROOT/'ai/models/shared-model-selection-v2/final/model.joblib'
     if model.exists():
         import joblib
-        meta=json.loads((ROOT/'ai/edge_firmware/include/model_generated_shared_v1.json').read_text())
         assert hashlib.sha256(model.read_bytes()).hexdigest()==meta['model_sha256']
         bundle=joblib.load(model)
         probability=bundle['pipeline'].predict_proba(reference)[:,1]
         np.testing.assert_allclose(actual[:,32],probability,rtol=0,atol=1e-12)
-        assert np.array_equal(actual[:,32]>=.44,probability>=.44)
+        assert np.array_equal(actual[:,32]>=threshold,probability>=threshold)

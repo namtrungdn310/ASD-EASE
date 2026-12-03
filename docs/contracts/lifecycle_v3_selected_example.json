@@ -1,0 +1,75 @@
+[
+  {
+    "schema_version": "1.3",
+    "inference": {
+      "sequence": 1,
+      "evaluated_at_boot_ms": 90000,
+      "nominal_window_ms": 60000,
+      "feature_version": "shared-stress-1hz-v1",
+      "policy_version": "shared-alert-v2",
+      "raw_probability": 0.0032,
+      "calibrated_probability": null,
+      "reason_code": "NONE",
+      "lifecycle": {
+        "version": 3,
+        "window_seconds": 60,
+        "next_inference_ms": 10000,
+        "grace_remaining_ms": 0,
+        "observed_at_boot_ms": 90000,
+        "tier": "NONE",
+        "window_end_boot_ms": 90000,
+        "measurement_id": "8",
+        "measurement_state": "READY",
+        "reset_reason": "NEW_SUBJECT",
+        "window_start_boot_ms": 30000,
+        "hr_measured_at_boot_ms": null,
+        "probability_ppm": 3200,
+        "model_class": 0
+      }
+    },
+    "device_id": "SYN-QUALITY",
+    "session_id": null,
+    "timestamp_ms": 90000,
+    "data_origin": "SYNTHETIC",
+    "hr_bpm": null,
+    "gsr": {
+      "raw": 1800,
+      "delta": null
+    },
+    "movement": {
+      "score": null,
+      "acceleration": null,
+      "angular_velocity": null
+    },
+    "signal_quality": {
+      "method": "engineering-v2",
+      "window_ms": 8000,
+      "hr": {
+        "score": 0.2,
+        "reason": "weak_signal",
+        "sample_count": 400
+      },
+      "gsr": {
+        "score": 1,
+        "reason": "ok",
+        "sample_count": 400
+      },
+      "acceleration": {
+        "score": null,
+        "reason": "calibrating",
+        "sample_count": 400
+      },
+      "rotation": {
+        "score": null,
+        "reason": "calibrating",
+        "sample_count": 400
+      }
+    },
+    "model_version": "shared_lr_all15_wesad_v2",
+    "prediction": {
+      "probability": 0.0032,
+      "state": "NORMAL"
+    },
+    "firmware_version": "quality-native-test"
+  }
+]

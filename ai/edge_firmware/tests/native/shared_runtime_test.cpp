@@ -52,6 +52,8 @@ int main(){
 
   Fixture active;
   active.warm();
+  assert(std::strcmp(active.tick(61000).modelVersion,active_shared_model::kModelVersion)==0);
+  assert(active.tick(61000).modelClass==(active.tick(61000).rawProbability>=active_shared_model::kClassThreshold?1:0));
   for(uint64_t now=61000;now<=180000;now+=10){
     const auto start=std::chrono::steady_clock::now();
     const auto& r=active.tick(now);

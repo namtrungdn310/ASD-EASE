@@ -117,6 +117,9 @@ class TeacherAlertItem:
     revision_ns: int = 0
     measurement_id: str | None = None
     boot_id: str | None = None
+    model_version: str | None = None
+    feature_version: str | None = None
+    policy_version: str | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -142,6 +145,7 @@ class TeacherAlertItem:
             "delivery_attempts": self.delivery_attempts,
             "delivery_error": self.delivery_error,
             "measurement_id":self.measurement_id,"boot_id":self.boot_id,
+            "model_version":self.model_version,"feature_version":self.feature_version,"policy_version":self.policy_version,
         }
 
 
@@ -173,6 +177,9 @@ class DeviceAlertTracker:
     last_inference_sequence: int = 0
     first_high_evaluated_boot_ms: int | None = None
     confirmed_high_results: int = 0
+    model_version: str | None = None
+    feature_version: str | None = None
+    policy_version: str | None = None
 
     def to_dict(self, hold_threshold_ms: int, cooldown_ms: int, *, now_epoch=None, now_monotonic=None) -> dict:
         now = time.time() if now_epoch is None else now_epoch
@@ -201,6 +208,7 @@ class DeviceAlertTracker:
             "updated_at": self.updated_at,
             "active_alert": self.active_alert.to_dict() if self.active_alert else None,
             "measurement_id": self.measurement_id,
+            "model_version":self.model_version,"feature_version":self.feature_version,"policy_version":self.policy_version,
             "last_inference_sequence": self.last_inference_sequence,
             "confirmed_high_results": self.confirmed_high_results,
             "confirmation_pending": self.stress_tier == 'HIGH' and (self.confirmed_high_results < 2 or self.high_hold_ms<hold_threshold_ms),
@@ -487,7 +495,8 @@ class TeacherAlertManager:
         lifecycle=getattr(inference,'lifecycle',None)
         measurement_id=getattr(lifecycle,'measurement_id',None)
         modern=lifecycle is not None and lifecycle.version==3
-        same_scope = (tracker.session_id, tracker.boot_id,tracker.measurement_id) == (telemetry.session_id, boot_id,measurement_id)
+        versions=(telemetry.model_version,getattr(inference,'feature_version',None),getattr(inference,'policy_version',None))
+        same_scope = (tracker.session_id, tracker.boot_id,tracker.measurement_id,tracker.model_version,tracker.feature_version,tracker.policy_version) == (telemetry.session_id, boot_id,measurement_id,*versions)
         if modern and same_scope and inference.sequence<tracker.last_inference_sequence:
             return None
         if same_scope and tracker.last_timestamp_ms is not None and ts_ms <= tracker.last_timestamp_ms:
@@ -505,9 +514,11 @@ class TeacherAlertManager:
             if not same_scope: tracker.last_inference_sequence=0
         tracker.measurement_id=measurement_id
         tracker.boot_id = boot_id
+        tracker.model_version,tracker.feature_version,tracker.policy_version=versions
         active_matches=tracker.active_alert is not None and (
-            tracker.active_alert.session_id,tracker.active_alert.boot_id,tracker.active_alert.measurement_id)==(
-            telemetry.session_id,boot_id,measurement_id)
+            tracker.active_alert.session_id,tracker.active_alert.boot_id,tracker.active_alert.measurement_id,
+            tracker.active_alert.model_version,tracker.active_alert.feature_version,tracker.active_alert.policy_version)==(
+            telemetry.session_id,boot_id,measurement_id,*versions)
         tracker.last_seen_epoch = now_epoch
         tracker.last_seen_monotonic=now_monotonic
 
@@ -663,6 +674,7 @@ class TeacherAlertManager:
             current_tier="HIGH" if source == "TEST" else tracker.stress_tier,
             student_calmed=False,
             measurement_id=tracker.measurement_id,boot_id=tracker.boot_id,
+            model_version=tracker.model_version,feature_version=tracker.feature_version,policy_version=tracker.policy_version,
         )
         tracker.active_alert = item
         self._recent_alerts.insert(0, item)

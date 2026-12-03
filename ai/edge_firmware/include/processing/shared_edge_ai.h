@@ -4,7 +4,7 @@
 #include "MAX30102Sensor.h"
 #include "MPU6050Sensor.h"
 #include "processing/shared_features.h"
-#include "model_generated_shared_v1.h"
+#include "shared_model_active.h"
 #include "processing/alert_policy.h"
 
 namespace asd {
@@ -102,7 +102,7 @@ class SharedEdgeAiInference {
     }
     if(!result_.hasProbability || features_.end()>=lastEvaluation_+10000){
       double values[32];features_.extract(values);
-      const double probability=shared_model::predict(values);
+      const double probability=active_shared_model::predict(values);
       if(!std::isfinite(probability))return result_;
       completed_=true;lastEvaluation_=features_.end();++result_.inferenceSequence;
       result_.windowEndBootMs=features_.end();result_.nextInferenceMs=10000;
@@ -110,7 +110,7 @@ class SharedEdgeAiInference {
       result_.rawProbability=static_cast<float>(probability);
       result_.policyProbabilityPpm=AlertPolicy::ppm(probability);
       result_.probability=float(result_.policyProbabilityPpm)/1000000.f;
-      result_.modelClass=probability>=.44?1:0;
+      result_.modelClass=probability>=active_shared_model::kClassThreshold?1:0;
       result_.hasProbability=true;result_.calibratedProbability=-1;
       result_.tier=AlertPolicy::transition(result_.tier,result_.policyProbabilityPpm);
       result_.state=result_.tier==AiStressTier::NONE?"NORMAL":"ATTENTION";
@@ -131,7 +131,7 @@ class SharedEdgeAiInference {
     result_.measurementId=measurement;result_.resetReason=reason;
     configure();
   }
-  void configure(){result_.available=true;result_.modelVersion="shared_stress_all15_wesad_refit_v1";
+  void configure(){result_.available=true;result_.modelVersion=active_shared_model::kModelVersion;
     result_.featureVersion="shared-stress-1hz-v1";result_.policyVersion="shared-alert-v2";}
   SharedFeatures features_;
   Result result_{};
