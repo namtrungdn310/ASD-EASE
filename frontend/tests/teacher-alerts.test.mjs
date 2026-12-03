@@ -89,7 +89,7 @@ test("PredictionPanel distinguishes Mức vừa (silent on phone) vs Mức cao 1
   const moderateHtml = renderToStaticMarkup(
     React.createElement(PredictionPanel, { telemetry: stream.telemetry, points: stream.points, live: true })
   );
-  assert.ok(moderateHtml.includes("Cần theo dõi"));
+  assert.ok(moderateHtml.includes("Căng thẳng"));
   assert.ok(moderateHtml.includes("Mức vừa"));
   assert.ok(moderateHtml.includes("Chưa gửi cảnh báo về điện thoại giáo viên"));
 

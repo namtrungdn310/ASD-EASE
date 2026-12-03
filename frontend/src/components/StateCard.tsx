@@ -3,7 +3,7 @@ import type { StressTier } from "../utils/stressTier";
 
 const labels: Record<EngineeringState, string> = {
   NORMAL: "Bình thường",
-  ATTENTION: "Cần theo dõi",
+  ATTENTION: "Căng thẳng",
   UNCERTAIN: "Chưa xác định",
   CALIBRATING: "Đang hiệu chuẩn",
 };

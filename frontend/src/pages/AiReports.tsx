@@ -268,7 +268,7 @@ export function AiReports({ deviceId }: { deviceId: string | null }) {
               <small>{event.record_count > 1 ? formatDuration(durationSec) : "Một gói ghi nhận"}</small>
             </td>
             <td>
-              <span className="attention-label">Cần theo dõi</span>
+              <span className="attention-label">Căng thẳng</span>
               <span className="report-tier-tag" data-tier={event.tier??'UNKNOWN'}>
                 {event.tier==='HIGH'?'Mức cao':event.tier==='MODERATE'?'Mức vừa':'Chưa rõ mức'}
               </span>

@@ -343,14 +343,14 @@ test("prediction panel waits for telemetry or model and never shows results from
   const invalidModel = render(payload({ model_version: "none", prediction: { probability: 0.8, state: "ATTENTION" } }), true,
     [{ time: 1, probability: 0.8 }]);
   assert.ok(invalidModel.includes("Chưa có mô hình"));
-  assert.ok(!invalidModel.includes("Cần theo dõi"));
+  assert.ok(!invalidModel.includes("Căng thẳng"));
   assert.ok(!plain(invalidModel).includes("80%"));
   assert.ok(!invalidModel.includes("prediction-history"));
 });
 
 test("prediction panel renders every supported state and preserves probability boundaries", () => {
   for (const [state, label, probability] of [
-    ["NORMAL", "Bình thường", 0], ["ATTENTION", "Cần theo dõi", 1],
+    ["NORMAL", "Bình thường", 0], ["ATTENTION", "Căng thẳng", 1],
     ["UNCERTAIN", "Chưa xác định", null], ["CALIBRATING", "Đang hiệu chuẩn", null],
   ]) {
     const html = renderToStaticMarkup(React.createElement(PredictionPanel, {
@@ -371,7 +371,7 @@ test("stale prediction hides current values and leaves history to the reports pa
   }));
   assert.ok(html.includes("Tạm ngưng"));
   assert.ok(!html.includes("prediction-history"));
-  assert.ok(!html.includes("Cần theo dõi"));
+  assert.ok(!html.includes("Căng thẳng"));
   assert.ok(!plain(html).includes("91%"));
   assert.ok(!html.includes('aria-label="Biểu đồ Xác suất'));
 });

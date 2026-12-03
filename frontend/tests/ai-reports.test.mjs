@@ -318,7 +318,7 @@ test("PredictionPanel displays countdown for CALIBRATING (60s) and NORMAL/ATTENT
   const htmlNormalLoose2 = renderToStaticMarkup(React.createElement(PredictionPanel, { telemetry: looseNormalTelemetry, points: normalLoosePoints2, live: true }));
   assert.ok(htmlNormalLoose2.includes("(8s | 4s)"));
 
-  // ATTENTION with loose wrist: shows "Cần theo dõi" with (8s | 5s)
+  // ATTENTION with loose wrist: shows "Căng thẳng" with (8s | 5s)
   const attentionTelemetry = { ...baseTelemetry, prediction: { state: "ATTENTION", probability: 0.85 } };
   const looseAttentionTelemetry = {
     ...attentionTelemetry,
@@ -332,7 +332,7 @@ test("PredictionPanel displays countdown for CALIBRATING (60s) and NORMAL/ATTENT
     { time: 64, predictionState: "ATTENTION", probability: 0.85, hrNoContact: true, noContactSeconds: 1 }
   ];
   const htmlAttentionLoose = renderToStaticMarkup(React.createElement(PredictionPanel, { telemetry: looseAttentionTelemetry, points: attentionPoints, live: true }));
-  assert.ok(htmlAttentionLoose.includes("Cần theo dõi"));
+  assert.ok(htmlAttentionLoose.includes("Căng thẳng"));
   assert.ok(htmlAttentionLoose.includes("(8s | 5s)"));
 
   // Contact lost > 5s from NORMAL/ATTENTION while still off wrist -> UNCERTAIN (never back to CALIBRATING 60s)
@@ -373,7 +373,7 @@ test("updateTelemetryStream preserves 5s grace countdown when ATTENTION drops to
     const reason = i === 0 ? "warming_up" : i === 1 ? "weak_signal" : "no_contact";
     stream = updateTelemetryStream(stream, makeTel(64 + i, "CALIBRATING", null, reason), (64 + i) * 1000);
     const html = renderToStaticMarkup(React.createElement(PredictionPanel, { telemetry: stream.telemetry, points: stream.points, live: true }));
-    assert.ok(html.includes("Cần theo dõi"), `second ${i + 1} should keep Cần theo dõi`);
+    assert.ok(html.includes("Căng thẳng"), `second ${i + 1} should keep Căng thẳng`);
     assert.ok(html.includes(`(8s | ${5 - i}s)`), `second ${i + 1} should show (8s | ${5 - i}s), got: ${html}`);
   }
 
@@ -575,7 +575,7 @@ test("sidebar navigation retains monitoring, metadata and controls while reports
     });
     assert.equal(container.querySelectorAll(".sensor-panel").length, 0);
     assert.ok(container.querySelector(".ai-reports"));
-    assert.ok(container.querySelector(".report-table-card").textContent.includes("Cần theo dõi"));
+    assert.ok(container.querySelector(".report-table-card").textContent.includes("Căng thẳng"));
     assert.equal(container.querySelectorAll(".report-table-card tbody tr").length, 10);
     const pageButtons = () => [...container.querySelectorAll(".report-pagination button")];
     await act(async () => { pageButtons()[1].click(); await new Promise(resolve => setTimeout(resolve, 0)); });

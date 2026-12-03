@@ -499,12 +499,12 @@ test("Dashboard 1.1 shows four sensor groups, magnitudes and signed axes from th
   await h.mutate(() => socket.sendPayload(payload({ timestamp_ms: 2000, data_origin: "DEVICE",
     model_version: "edge-model-v1", prediction: { probability: 0.83, state: "ATTENTION" },
   })));
-  assert.ok(prediction.textContent.includes("Cần theo dõi"));
+  assert.ok(prediction.textContent.includes("Căng thẳng"));
   assert.equal(prediction.querySelector(".prediction-probability").textContent, "83%");
   assert.ok(prediction.textContent.includes("edge-model-v1"));
   await h.advance(5000);
   assert.equal(prediction.querySelector(".prediction-probability").textContent, "—");
-  assert.ok(!prediction.textContent.includes("Cần theo dõi"));
+  assert.ok(!prediction.textContent.includes("Căng thẳng"));
   assert.ok(prediction.textContent.includes("Tạm ngưng"));
   assert.ok(h.container.querySelector('.connection-badge').textContent.includes("Dữ liệu cũ"));
   assert.equal(prediction.querySelector('.prediction-details-button'), null);
