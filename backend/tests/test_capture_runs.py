@@ -1,24 +1,26 @@
 import json
 from app.db.database import SessionLocal, engine
-from app.db.models import CaptureRun
+from app.db.models import CaptureRun, TelemetryHistory
 from app.services.capture_runs import time_windows
 from conftest import OP_HEADERS
 from test_ai_reports import store
 
 
-def test_server_capture_keeps_calibration_missing_data_and_survives_reopen(client):
+def test_history_keeps_calibration_but_label_capture_excludes_it_and_survives_reopen(client):
     with SessionLocal() as db:
         store(db, 1000, state="CALIBRATING", probability=None, hr=None)
         store(db, 2000, state="UNCERTAIN", probability=None, hr=None)
         store(db, 8000, hr=85)
         db.commit()
         capture_id = db.query(CaptureRun).one().capture_id
+        assert db.query(TelemetryHistory).count()==3
     engine.dispose()
     pending=client.get("/api/v1/dataset/captures/pending?device_id=ESP-001",headers=OP_HEADERS).json()
     assert pending["items"][0]["capture_id"]==capture_id
     data=client.get(f"/api/v1/dataset/captures/{capture_id}",headers=OP_HEADERS).json()
-    assert [s["hr_bpm"] for s in data["samples"]]==[None,None,85]
-    assert data["duration_seconds"]==7
+    assert [s["hr_bpm"] for s in data["samples"]]==[85]
+    assert data["duration_seconds"]==0
+    assert data['capture_policy']=='post-initial-calibration-v1'
     assert data["feature_version"]=="snapshot-time-windows-v2"
 
 

@@ -559,6 +559,8 @@ test("sidebar navigation retains monitoring, metadata and controls while reports
     assert.equal(container.querySelectorAll(".sidebar-brand img").length, 1);
     assert.equal(container.querySelectorAll(".sidebar-device-info dl > div").length, 3);
     assert.ok(container.querySelector(".sidebar-device-info .sidebar-footnote"));
+    assert.equal(container.querySelector('[aria-label="Xem đối tượng thu thập"]'),null);
+    assert.ok(container.querySelector('[aria-label="Gán nhãn dữ liệu đã thu"]'));
     await act(async () => container.querySelector(".sidebar-toggle").click());
     assert.equal(container.querySelector(".workspace-shell").dataset.sidebarCollapsed, "true");
     assert.equal(container.querySelector(".sidebar-toggle").getAttribute("aria-expanded"), "false");

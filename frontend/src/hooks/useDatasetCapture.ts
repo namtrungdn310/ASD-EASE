@@ -11,6 +11,7 @@ export interface PendingDatasetCapture {
   samples: CaptureSamplePayload[];
   durationSeconds: number;
   wearerSubjectId?:string|null;
+  capturePolicy?:string;
 }
 
 interface CaptureRunSummary {
@@ -21,12 +22,14 @@ interface CaptureRunSummary {
   firmware_version: string;
   model_version: string;
   measurement_id?: string | null;
+  capture_policy?:string;
+  sample_count?:number;
 }
 
-export function useDatasetCapture(telemetry: Telemetry | null, monitoring: boolean) {
+export function useDatasetCapture(telemetry: Telemetry | null, monitoring: boolean, selectedDeviceId?:string|null) {
   const [pendingCapture, setPendingCapture] = useState<PendingDatasetCapture | null>(null);
   const [error, setError] = useState("");
-  const deviceId = telemetry?.data_origin === "DEVICE" ? telemetry.device_id : null;
+  const deviceId = selectedDeviceId ?? (telemetry?.data_origin === "DEVICE" ? telemetry.device_id : null);
   const scope=useRef(deviceId);scope.current=deviceId;
   const latestTelemetry=useRef(telemetry);latestTelemetry.current=telemetry;
   const pendingRef=useRef<PendingDatasetCapture|null>(null);
@@ -53,18 +56,18 @@ export function useDatasetCapture(telemetry: Telemetry | null, monitoring: boole
         const current=latestTelemetry.current;
         const life=current?.inference?.lifecycle;
         for(const run of items){
-          if(run.state==='OPEN' && run.device_id===current?.device_id &&
+          if(run.state==='OPEN' && run.capture_policy==='post-initial-calibration-v1' && run.device_id===current?.device_id &&
              run.session_id===current?.session_id && run.firmware_version===current?.firmware_version &&
              run.model_version===current?.model_version &&
              (run.measurement_id??null)===(life?.version===3?life.measurement_id:null))observedOpen.add(run.capture_id);
         }
-        const ready=items.find(run=>run.state==='READY' && observedOpen.has(run.capture_id) && !handled.current.has(run.capture_id));
+        const ready=items.find(run=>run.state==='READY' && (run.sample_count??0)>=5 && observedOpen.has(run.capture_id) && !handled.current.has(run.capture_id));
         if (ready && !pendingRef.current) {
           const run = await captureRequest(`/${encodeURIComponent(ready.capture_id)}`,"GET",controller.signal);
           if (active && epoch===actionEpoch.current && !pendingRef.current && run.state==='READY'){
             handled.current.add(run.capture_id);
             showCapture({ captureId: run.capture_id, batchNumber: run.batch_number, deviceId: run.device_id,
-            sessionId: run.session_id, samples: run.samples, durationSeconds: run.duration_seconds,wearerSubjectId:run.wearer_subject_id });}
+            sessionId: run.session_id, samples: run.samples, durationSeconds: run.duration_seconds,wearerSubjectId:run.wearer_subject_id,capturePolicy:run.capture_policy });}
         }
         if (active && epoch===actionEpoch.current) setError(result.capacity_reached ? "Có nhiều lượt chờ gán nhãn; số đo vẫn được lưu trong lịch sử." : "");
       } catch { if (active && epoch===actionEpoch.current) setError("Chưa tải được lượt thu đã lưu."); }
@@ -86,17 +89,23 @@ export function useDatasetCapture(telemetry: Telemetry | null, monitoring: boole
     if(!deviceId)return false;
     const epoch=++actionEpoch.current;
     const current=()=>scope.current===deviceId && epoch===actionEpoch.current;
+    setError('');
+    try {
     const result=await captureRequest(`/pending?device_id=${encodeURIComponent(deviceId)}`);
     if(!current())return false;
     const run=result.items.find((r:{state:string})=>r.state==='READY')??
       result.items.find((r:{state:string})=>r.state==='PENDING_REVIEW')??result.items.find((r:{state:string})=>r.state==='OPEN');
-    if(!run)return false;
+    if(!run){setError('Chưa có lượt đo sau hiệu chuẩn để gán nhãn.');return false;}
     if(run.state==='OPEN')await captureRequest(`/${encodeURIComponent(run.capture_id)}/close`,'POST');
     const detail=await captureRequest(`/${encodeURIComponent(run.capture_id)}`);
     if(!current())return false;
     handled.current.add(detail.capture_id);
     showCapture({captureId:detail.capture_id,batchNumber:detail.batch_number,deviceId:detail.device_id,sessionId:detail.session_id,
-      samples:detail.samples,durationSeconds:detail.duration_seconds,wearerSubjectId:detail.wearer_subject_id});return true;
+      samples:detail.samples,durationSeconds:detail.duration_seconds,wearerSubjectId:detail.wearer_subject_id,capturePolicy:detail.capture_policy});return true;
+    } catch {
+      if(current())setError('Chưa mở được dữ liệu đã thu. Thử lại sau.');
+      return false;
+    }
   },[deviceId,showCapture]);
   return { pendingCapture, dismissCapture, captureError: error, reviewCapture };
 }

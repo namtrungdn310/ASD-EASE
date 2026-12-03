@@ -11,7 +11,6 @@ import { ImuReadings } from "../components/ImuReadings";
 import { SensorPanel } from "../components/SensorPanel";
 import { SessionControl } from "../components/SessionControl";
 import { DataLabelModal } from "../components/DataLabelModal";
-import { WearerDialog } from '../components/WearerDialog';
 import { useDatasetCapture } from "../hooks/useDatasetCapture";
 import { useLiveTelemetry } from "../hooks/useLiveTelemetry";
 import { formatChartTime } from "../utils/chartFormat";
@@ -19,9 +18,6 @@ import { heartRateDisplay } from "../utils/heartRateDisplay";
 
 export function Dashboard() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [previewCaptureOpen, setPreviewCaptureOpen] = useState<boolean>(() =>
-    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("preview_capture") === "1",
-  );
   const { telemetry, points, connectionStatus, deviceIds, selectedDeviceId, setSelectedDeviceId,
     monitoring, connectionTimedOut, connectDevice, disconnectDevice, resetAiWindow, receivedAtMs } = useLiveTelemetry();
   const [page, setPage] = useState<"devices" | "reports">(() =>
@@ -38,7 +34,7 @@ export function Dashboard() {
     setPage(next);
   };
   const live = connectionStatus === "live";
-  const { pendingCapture, dismissCapture, captureError, reviewCapture } = useDatasetCapture(telemetry, monitoring);
+  const { pendingCapture, dismissCapture, captureError, reviewCapture } = useDatasetCapture(telemetry, monitoring, selectedDeviceId);
   const [showTeacherModal, setShowTeacherModal] = useState(false);
   const [alertSnapshot, setAlertSnapshot] = useState<AlertStatusResponse | null>(null);
   const alertDeviceScope=useRef(selectedDeviceId);
@@ -56,7 +52,6 @@ export function Dashboard() {
   useEffect(() => {
     setAlertSnapshot(null);
     setShowTeacherModal(false);
-    setPreviewCaptureOpen(false);
   },[selectedDeviceId]);
 
   useEffect(() => {
@@ -99,11 +94,11 @@ export function Dashboard() {
           {sidebarCollapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
           <span>{sidebarCollapsed ? "Mở rộng" : "Thu gọn"}</span>
         </button>
-        <button className="sidebar-nav-button" type="button" aria-label="Xem đối tượng thu thập"
-          title={sidebarCollapsed ? "Đối tượng thu thập" : undefined}
-          onClick={() => setPreviewCaptureOpen(true)}>
+        <button className="sidebar-nav-button" type="button" aria-label="Gán nhãn dữ liệu đã thu"
+          title={sidebarCollapsed ? "Gán nhãn dữ liệu" : undefined} disabled={!selectedDeviceId}
+          onClick={() => {void reviewCapture();}}>
           <Users size={18} aria-hidden="true" />
-          <span>Đối tượng</span>
+          <span>Gán nhãn</span>
         </button>
       </nav>
       <section className="sidebar-device-info" aria-label="Thông tin thiết bị">
@@ -197,11 +192,6 @@ export function Dashboard() {
     </main>
     {pendingCapture ? (
       <DataLabelModal key={pendingCapture.captureId??pendingCapture.sessionId} capture={pendingCapture} onClose={dismissCapture} />
-    ) : previewCaptureOpen ? (
-      <WearerDialog key={selectedDeviceId} deviceId={selectedDeviceId}
-        onApply={async id=>{await resetAiWindow(selectedDeviceId,id);await refreshAlertSnapshot();}}
-        onReview={async()=>{if(!await reviewCapture())throw new Error('NO_CAPTURE');setPreviewCaptureOpen(false);}}
-        onClose={() => setPreviewCaptureOpen(false)}/>
     ) : null}
     {showTeacherModal && (
       <TeacherPhoneModal

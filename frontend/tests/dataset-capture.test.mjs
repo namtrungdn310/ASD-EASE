@@ -25,6 +25,7 @@ test("DataLabelModal renders batch badge, previous batch, cumulative samples and
   const html = renderToStaticMarkup(
     React.createElement(DataLabelModal, {
       capture: {
+        capturePolicy: 'post-initial-calibration-v1',
         deviceId: "ESP32-001",
         sessionId: "AUTO-1",
         durationSeconds: 75,
@@ -60,6 +61,7 @@ test("DataLabelModal renders batch badge, previous batch, cumulative samples and
     }),
   );
   assert.ok(html.includes("Gán nhãn dữ liệu vừa thu"));
+  assert.ok(html.includes('Dữ liệu sau hiệu chuẩn 60 giây đầu'));
   assert.ok(html.includes("Đợt 3"));
   assert.ok(html.includes("1 phút 15 giây"));
   assert.ok(html.includes("75 gói"));
@@ -78,7 +80,7 @@ test("DataLabelModal renders batch badge, previous batch, cumulative samples and
   assert.ok(!html.includes("REAL_P03"));
   assert.ok(!html.includes("THCS_HO_NGHINH_001"));
   assert.ok(!html.includes("THCS_HO_NGHINH_050"));
-  assert.ok(html.includes('value="REAL_P02"'));
+  assert.match(html, /id="capture-subject-input"[^>]*value=""/);
   assert.ok(!html.includes("Không stress"));
   assert.ok(html.includes("Lưu dữ liệu"));
   assert.ok(html.includes("Bỏ qua"));

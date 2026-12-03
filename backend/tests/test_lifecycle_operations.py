@@ -46,6 +46,9 @@ def test_wearer_operation_is_ack_bound_and_does_not_reclose_new_run(client,monke
         assert read_record(db,'wearer_binding','ESP-001')['subject_id']=='PERSON-B'
         value=frame(71000,state='WAITING',measurement='2')|{'device_id':'ESP-001'}
         persist_telemetry(db,InboundTelemetry.model_validate(value).telemetry(),boot_id='BOOT-UNIT',connection_id='CONN-UNIT')
+        assert db.query(CaptureRun).filter(CaptureRun.state=='OPEN').count()==0
+        value=frame(140000,sequence=8,measurement='2')|{'device_id':'ESP-001'}
+        persist_telemetry(db,InboundTelemetry.model_validate(value).telemetry(),boot_id='BOOT-UNIT',connection_id='CONN-UNIT')
         run=db.query(CaptureRun).filter(CaptureRun.state=='OPEN').one()
         assert json.loads(run.metadata_json)['wearer_subject_id']=='PERSON-B'
     runtime.ai_reset_ack(identity,ack)
@@ -83,7 +86,7 @@ def test_expired_wearer_intent_never_blocks_capture_after_restart_without_an_api
         persist_telemetry(db,next_frame,boot_id='BOOT-UNIT',connection_id='CONN-UNIT')
         assert db.query(CaptureRun).filter(CaptureRun.state=='OPEN').count()==0
         monkeypatch.setattr('app.services.capture_runs.time.time',lambda:now+31)
-        last=InboundTelemetry.model_validate(frame(72000,state='WAITING',measurement='2')|{'device_id':'ESP-001'}).telemetry()
+        last=InboundTelemetry.model_validate(frame(140000,sequence=8,measurement='2')|{'device_id':'ESP-001'}).telemetry()
         persist_telemetry(db,last,boot_id='BOOT-UNIT',connection_id='CONN-UNIT')
         run=db.query(CaptureRun).filter(CaptureRun.state=='OPEN').one()
         assert json.loads(run.metadata_json)['wearer_subject_id'] is None

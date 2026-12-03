@@ -47,8 +47,7 @@ export function DataLabelModal({
 }) {
   const [label, setLabel] = useState<0 | 1 | null>(null);
   const [context, setContext] = useState<CaptureContext>("rest");
-  const [subjectId, setSubjectId] = useState<string>(capture.wearerSubjectId || initialSummary?.last_subject_id || "");
-  const [subjectTouched, setSubjectTouched] = useState(false);
+  const [subjectId, setSubjectId] = useState<string>(capture.wearerSubjectId || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedResult, setSavedResult] = useState<DatasetCaptureResponse | null>(null);
@@ -59,14 +58,13 @@ export function DataLabelModal({
   const closeTimer=useRef<number|undefined>(undefined);
   const alive=useRef(true);
   const currentCapture=useRef(capture.captureId);currentCapture.current=capture.captureId;
-  const touched=useRef(subjectTouched);touched.current=subjectTouched;
   const closeRef=useRef(onClose);closeRef.current=onClose;
   const stableClose=useRef(()=>closeRef.current()).current;
   useDialogFocus(dialog,stableClose,saving);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;window.clearTimeout(closeTimer.current);};},[]);
   useEffect(()=>{
     setLabel(null);setContext('rest');setSavedResult(null);setError(null);setSaving(false);
-    setSubjectTouched(false);window.clearTimeout(closeTimer.current);
+    window.clearTimeout(closeTimer.current);
     setSubjectId(capture.wearerSubjectId||'');
     setByInterval(false);setIntervals([]);
   },[capture.captureId]);
@@ -77,9 +75,6 @@ export function DataLabelModal({
       .then(data => {
         if (!active) return;
         setSummary(data);
-        if (!touched.current && !capture.wearerSubjectId && data.last_subject_id) {
-          setSubjectId(data.last_subject_id);
-        }
       })
       .catch(() => {
         // Giữ nguyên trạng thái mặc định nếu chưa tải được lịch sử đợt
@@ -160,7 +155,9 @@ export function DataLabelModal({
         <p className="capture-modal-subtitle">
           {previewOnly
             ? "Chế độ xem trước offline (chưa kết nối ESP32 — dùng để kiểm tra danh sách đối tượng & biểu mẫu gán nhãn)."
-            : "Dữ liệu đã lưu trên backend, gồm cả đoạn thiếu và hiệu chuẩn để kiểm tra."}
+            : capture.capturePolicy==='post-initial-calibration-v1'
+              ? "Dữ liệu sau hiệu chuẩn 60 giây đầu. Nhập mã người đeo và nhãn cho lượt này."
+              : "Lượt cũ chưa xác nhận đã loại hiệu chuẩn. Kiểm tra khoảng thời gian trước khi gán nhãn."}
         </p>
 
         <dl className="capture-modal-stats">
@@ -246,7 +243,6 @@ export function DataLabelModal({
             disabled={saving || savedResult !== null}
             placeholder="Chọn mã đã lưu hoặc nhập mã mới"
             onChange={event => {
-              setSubjectTouched(true);
               setSubjectId(event.target.value);
             }}
           />

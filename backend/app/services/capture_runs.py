@@ -3,11 +3,13 @@ import hashlib
 import json
 import uuid
 import time
+from itertools import islice
 from datetime import datetime, timezone
 from sqlalchemy import select, func
 from fastapi import HTTPException
 from app.db.models import CaptureRun, TelemetryHistory
 from app.services.operational_store import read_record, write_record
+from app.services.capture_gate import CAPTURE_POLICY, advance_gate, sample_is_eligible
 
 MAX_CAPTURE_SAMPLES = 7200
 MAX_PENDING_RUNS = 50
@@ -19,6 +21,7 @@ def observe_capture(db, snapshot, telemetry):
         return
     runs = db.scalars(select(CaptureRun).where(CaptureRun.device_id == snapshot.device_id,
                                               CaptureRun.state == "OPEN")).all()
+    gate = advance_gate(db, snapshot, telemetry)
     life=getattr(getattr(telemetry,'inference',None),'lifecycle',None)
     operation=read_record(db,'measurement_operation',snapshot.device_id,{}) if life and life.version==3 else {}
     if (operation.get('status')=='PENDING' and operation.get('expires_at_epoch',0)>time.time() and
@@ -28,10 +31,14 @@ def observe_capture(db, snapshot, telemetry):
         return  # History remains durable; bind a new capture only after the wearer's ACK transaction.
     active = None
     for run in runs:
-        if run.stream_key != snapshot.stream_key:
+        metadata=json.loads(run.metadata_json)
+        if (run.stream_key != snapshot.stream_key or metadata.get('capture_policy') != CAPTURE_POLICY
+                or metadata.get('wear_episode_id') != gate['episode_id']):
             run.state = "READY"
         else:
             active = run
+    if not gate['initial_complete'] or not sample_is_eligible(telemetry):
+        return  # Full telemetry/history remains durable outside the labeling run.
     if active is None:
         from app.services.measurement_operations import capture_binding
         life=getattr(getattr(telemetry,'inference',None),'lifecycle',None)
@@ -47,12 +54,14 @@ def observe_capture(db, snapshot, telemetry):
                             metadata_json=json.dumps({"boot_id": snapshot.boot_id, "session_id": snapshot.session_id,
                                 "data_origin": snapshot.data_origin, "firmware_version": snapshot.firmware_version,
                                 "model_version": snapshot.model_version, "feature_version": FEATURE_VERSION,
+                                "capture_policy": CAPTURE_POLICY, "wear_episode_id": gate['episode_id'],
+                                "initial_calibration_confirmed_at_boot_ms": gate['completed_at_boot_ms'],
                                 "measurement_id":getattr(life,'measurement_id',None),
                                 "wearer_subject_id":binding.get('subject_id')}))
         db.add(active)
     active.end_history_id, active.ended_ms = snapshot.id, snapshot.timestamp_ms
     active.sample_count += 1
-    # HR contact is a channel property, never a capture boundary for GSR/IMU.
+    # Missing HR alone does not reject GSR/IMU; lifecycle/contact controls pauses.
     active.no_contact_since_ms = None
     if active.sample_count >= MAX_CAPTURE_SAMPLES:
         active.state = "READY"
@@ -66,10 +75,17 @@ def get_run(db, capture_id, device_id=None):
 
 
 def run_samples(db, run):
-    rows = db.scalars(select(TelemetryHistory).where(
+    query = select(TelemetryHistory).where(
         TelemetryHistory.stream_key == run.stream_key,
         TelemetryHistory.id.between(run.start_history_id, run.end_history_id))
-        .order_by(TelemetryHistory.timestamp_ms).limit(MAX_CAPTURE_SAMPLES + 1)).all()
+    query = query.order_by(TelemetryHistory.timestamp_ms)
+    if json.loads(run.metadata_json).get('capture_policy') == CAPTURE_POLICY:
+        from app.schemas.ingestion import InboundTelemetry
+        stream=db.scalars(query.execution_options(yield_per=500))
+        # Grace gaps must not consume the 7,200 eligible-sample budget.
+        rows=list(islice((row for row in stream if sample_is_eligible(InboundTelemetry.model_validate_json(row.payload_json).telemetry())),MAX_CAPTURE_SAMPLES+1))
+    else:
+        rows=db.scalars(query.limit(MAX_CAPTURE_SAMPLES+1)).all()
     if len(rows) != run.sample_count:
         raise HTTPException(409, "CAPTURE_HISTORY_INCOMPLETE")
     result = []

@@ -13,7 +13,7 @@ from app.main import app
 from app.db.database import SessionLocal, engine
 from app.db.models import CaptureRun, TelemetryHistory
 from app.schemas.control import AiResetAck
-from app.services.capture_runs import annotated_windows, observe_capture
+from app.services.capture_runs import annotated_windows
 from app.services.telemetry_service import receive_telemetry
 from app.services.websocket_manager import WebSocketManager
 from conftest import OP_HEADERS
@@ -119,13 +119,10 @@ async def test_alert_storage_failure_retains_intent_and_prevents_sending(monkeyp
 
 def test_capture_keeps_all_channels_without_hr_contact_and_requires_close(client):
     with SessionLocal() as db:
-        store(db, 1000, hr=None)
-        row=db.query(TelemetryHistory).one()
-        # Explicit no_contact, including the former >5.2s auto-close condition.
-        telemetry=SimpleNamespace(schema_version='1.3',signal_quality=SimpleNamespace(hr=SimpleNamespace(reason='no_contact')))
-        for i in range(2,10):
-            row.timestamp_ms=i*1000
-            observe_capture(db,row,telemetry)
+        from test_capture_calibration_gate import sample
+        for at in range(60000,69000,1000):sample(db,at)
+        # Missing HR alone keeps other channels; actual grace pauses capture.
+        sample(db,69000,'GRACE');sample(db,72000,'GRACE')
         db.commit()
         run=db.query(CaptureRun).one()
         assert run.state=='OPEN' and run.sample_count==9

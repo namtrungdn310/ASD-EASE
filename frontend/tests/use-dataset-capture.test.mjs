@@ -22,7 +22,8 @@ function telemetry(device='ESP-1'){
     inference:{lifecycle:{version:3,measurement_id:'2'}}};
 }
 function run(id,state='OPEN',device='ESP-1',extra={}){
-  return {capture_id:id,state,batch_number:2,...telemetry(device),measurement_id:'2',samples:[],duration_seconds:60,...extra};
+  return {capture_id:id,state,batch_number:2,...telemetry(device),measurement_id:'2',samples:[],duration_seconds:60,
+    capture_policy:'post-initial-calibration-v1',sample_count:10,...extra};
 }
 async function mount(items,{strict=false}={}){
   const dom=new JSDOM('<div id="root"></div>',{url:'http://localhost:5173'});
@@ -116,4 +117,26 @@ test('manual review closes the chosen OPEN run only after an explicit user actio
   await act(async()=>{assert.equal(await h.view().reviewCapture(),true);});
   assert.equal(h.view().pendingCapture.captureId,'CURRENT');
   assert.equal(h.calls.filter(c=>c.method==='POST'&&c.path.endsWith('/CURRENT/close')).length,1);
+});
+
+test('historical OPEN runs without the restored calibration policy never auto-prompt',async()=>{
+  const h=await mount([run('LEGACY','OPEN','ESP-1',{capture_policy:undefined})]);
+  h.backend.items[0].state='READY';await h.poll();
+  assert.equal(h.view().pendingCapture,null);
+  await act(async()=>{assert.equal(await h.view().reviewCapture(),true);});
+  assert.equal(h.view().pendingCapture.captureId,'LEGACY');
+});
+
+test('fewer than five post-calibration snapshots remain saved without interrupting the dashboard',async()=>{
+  const h=await mount([run('SHORT','OPEN','ESP-1',{sample_count:4})]);
+  h.backend.items[0].state='READY';await h.poll();
+  assert.equal(h.view().pendingCapture,null);
+  assert.equal(h.backend.items[0].state,'READY');
+});
+
+test('manual review with no eligible run reports feedback instead of opening a wearer setup dialog',async()=>{
+  const h=await mount([]);
+  await act(async()=>{assert.equal(await h.view().reviewCapture(),false);});
+  assert.equal(h.view().pendingCapture,null);
+  assert.match(h.view().captureError,/Chưa có lượt đo sau hiệu chuẩn/);
 });
