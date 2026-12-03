@@ -1,0 +1,35 @@
+{
+  "format": "shared-model-family-selection-v2",
+  "status": "declared-before-execution",
+  "feature_version": "shared-stress-1hz-v1",
+  "features": 32,
+  "outer_folds": 5,
+  "inner_folds": 3,
+  "repeat_seeds": [20261203, 20261204, 20261205],
+  "final_seed": 20261203,
+  "threads": 2,
+  "thresholds": [0.10,0.12,0.14,0.16,0.18,0.20,0.22,0.24,0.26,0.28,0.30,0.32,0.34,0.36,0.38,0.40,0.42,0.44,0.46,0.48,0.50,0.52,0.54,0.56,0.58,0.60,0.62,0.64,0.66,0.68,0.70,0.72,0.74,0.76,0.78,0.80,0.82,0.84,0.86,0.88,0.90],
+  "weighting": "shared_stress_study.training_weights; fit only on training fold",
+  "calibration": "raw; no probability remapping",
+  "primary_metric": "mean_repeat_cohort_equal_participant_balanced_accuracy",
+  "equivalence_margin": 0.01,
+  "within_margin_choice": "logistic: fewer arithmetic operations and static coefficients; verify native cost",
+  "bootstrap_iterations": 2000,
+  "families": {
+    "logistic": [
+      {"name":"lr_c0.03","family":"logistic","params":{"C":0.03}},
+      {"name":"lr_c0.3","family":"logistic","params":{"C":0.3}},
+      {"name":"lr_c3","family":"logistic","params":{"C":3}},
+      {"name":"lr_c10","family":"logistic","params":{"C":10}}
+    ],
+    "extra": [
+      {"name":"extra_32_4_8","family":"extra","params":{"n_estimators":32,"max_depth":4,"min_samples_leaf":8}},
+      {"name":"extra_64_5_10","family":"extra","params":{"n_estimators":64,"max_depth":5,"min_samples_leaf":10}},
+      {"name":"extra_96_7_5","family":"extra","params":{"n_estimators":96,"max_depth":7,"min_samples_leaf":5}},
+      {"name":"extra_128_8_10","family":"extra","params":{"n_estimators":128,"max_depth":8,"min_samples_leaf":10}}
+    ]
+  },
+  "scope": "retrospective on already exposed data; not a new independent test",
+  "application_policy": "shared-alert-v2; unchanged 80/90/65/85; 60s window / 10s stride",
+  "protected": ["dataset labels", "32 feature formulas", "notebooks 07-14", "previous refit artifact", "RR/Kalman"]
+}
