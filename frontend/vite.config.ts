@@ -24,6 +24,7 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       localSessionPlugin({
         credentialsFile: resolve(directory, "backend.env"),
+        pwaDirectory: resolve(root, 'infra/pwa/local'),
         backendUrl: `http://127.0.0.1:${backendPort}`,
         lanHost,
         lanHosts,

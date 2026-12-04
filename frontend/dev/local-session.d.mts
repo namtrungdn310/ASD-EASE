@@ -2,6 +2,7 @@ import type { Plugin } from "vite";
 import type { IncomingMessage, ServerResponse } from "node:http";
 export interface LocalSessionOptions {
   credentialsFile: string;
+  pwaDirectory?: string;
   backendUrl?: string;
   lanHost?: string;
   lanHosts?: string[];

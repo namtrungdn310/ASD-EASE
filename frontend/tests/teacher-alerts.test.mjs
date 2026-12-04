@@ -90,8 +90,9 @@ test("PredictionPanel distinguishes Mức vừa (silent on phone) vs Mức cao 1
     React.createElement(PredictionPanel, { telemetry: stream.telemetry, points: stream.points, live: true })
   );
   assert.ok(moderateHtml.includes("Căng thẳng"));
-  assert.ok(moderateHtml.includes("Mức vừa"));
-  assert.ok(moderateHtml.includes("Chưa gửi cảnh báo về điện thoại giáo viên"));
+  assert.ok(moderateHtml.includes("<strong>Căng thẳng vừa</strong>"));
+  assert.ok(!moderateHtml.includes("teacher-escalation-box"));
+  assert.ok(!moderateHtml.includes("Chưa gửi cảnh báo về điện thoại giáo viên"));
 
   // Escalate to HIGH (92%) for 5s -> shows X/10s verification
   for (let sec = 11; sec <= 16; sec++) {
@@ -101,6 +102,7 @@ test("PredictionPanel distinguishes Mức vừa (silent on phone) vs Mức cao 1
     React.createElement(PredictionPanel, { telemetry: stream.telemetry, points: stream.points, live: true })
   );
   assert.ok(verifyingHtml.includes("Mức cao"));
+  assert.ok(verifyingHtml.includes("<strong>Cần theo dõi</strong>"));
   assert.ok(verifyingHtml.includes("5/10s"));
 
   // Reach 10s continuous HIGH -> escalates to teacher phone!
@@ -118,9 +120,13 @@ test("PredictionPanel distinguishes Mức vừa (silent on phone) vs Mức cao 1
   assert.ok(!alertedHtml.includes("Đã gửi cảnh báo Telegram"));
   const confirmedHtml = renderToStaticMarkup(React.createElement(PredictionPanel, {
     telemetry: stream.telemetry, points: stream.points, live: true,
-    activeTeacherAlert: { alert_id: "A1", telegram_sent: true, hold_seconds: 10 },
+    activeTeacherAlert: { alert_id: "A1", device_id: "ESP32-001", session_id: "S-DEMO",
+      source: "LIVE_AI", telegram_sent: true, hold_seconds: 10 },
   }));
-  assert.ok(confirmedHtml.includes("Đã gửi cảnh báo Telegram"));
+  assert.ok(confirmedHtml.includes("Đã ghi nhận cảnh báo"));
+  assert.ok(!confirmedHtml.includes('giây mức cao được backend ghi nhận'));
+  assert.ok(!confirmedHtml.includes('Hoãn 3 phút'));
+  assert.ok(!confirmedHtml.includes('Telegram'));
 });
 
 test("removed LAN dev pairing routes cannot issue an operator cookie", async () => {

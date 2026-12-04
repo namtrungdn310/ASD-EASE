@@ -189,7 +189,7 @@ export function updateTelemetryStream(
   const point: ChartPoint = {
     time: next.timestamp_ms / 1000,
     hr: next.hr_bpm,
-    ...(nextLife?.version===3?{measurementId:nextLife.measurement_id,
+    ...(nextLife?.version===3?{measurementId:nextLife.measurement_id,measurementState:nextLife.measurement_state,
       ...(nextLife.hr_measured_at_boot_ms!==null?{hrMeasuredAtSeconds:(next.timestamp_ms-(nextLife.observed_at_boot_ms-nextLife.hr_measured_at_boot_ms))/1000}:{})}:{}),
     ...(isNoContact ? { hrNoContact: true } : {}),
     gsr: next.gsr.raw,

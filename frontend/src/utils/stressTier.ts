@@ -144,7 +144,7 @@ export function computeLiveStressEvaluation(
 }
 
 export function stressTierLabel(tier: StressTier): string {
-  if (tier === "HIGH") return "Mức cao";
-  if (tier === "MODERATE") return "Mức vừa";
+  if (tier === "HIGH") return "Cần theo dõi";
+  if (tier === "MODERATE") return "Căng thẳng vừa";
   return "Bình thường";
 }

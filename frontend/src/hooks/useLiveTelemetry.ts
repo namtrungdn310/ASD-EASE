@@ -23,6 +23,7 @@ export function useLiveTelemetry(staleTimeoutMs = 5000) {
   const [monitoringDeviceId, setMonitoringDeviceId] = useState<string | null>(null);
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [connectionTimedOut, setConnectionTimedOut] = useState(false);
+  const [connectionError,setConnectionError]=useState('');
   const [backendConnected, setBackendConnected] = useState(false);
   const [freshDeviceIds, setFreshDeviceIds] = useState(new Set<string>());
   const [nowMs, setNowMs] = useState(() => performance.now());
@@ -63,6 +64,9 @@ export function useLiveTelemetry(staleTimeoutMs = 5000) {
     let lastTransportAt = 0;
     let pingSentAt: number | null = null;
     let freshDevices = new Set<string>();
+    const resetRequest=new AbortController();
+    let initialized=false,initializing=false,initializationFailed=false;
+    let expectedMeasurement:string|undefined;
 
     const clearOpeningTimer = () => {
       if (openingTimer !== undefined) window.clearTimeout(openingTimer);
@@ -144,6 +148,26 @@ export function useLiveTelemetry(staleTimeoutMs = 5000) {
         if (event.data === "pong") return; // Liveness không làm dữ liệu cảm biến mới trở lại.
         const telemetry = parseTelemetry(event.data);
         if (telemetry === null || telemetry.data_origin !== "DEVICE" || telemetry.device_id !== monitoringDeviceId) return;
+        const life=telemetry.inference?.lifecycle;
+        if(life?.version===3 && !initialized){
+          if(initializationFailed)return;
+          if(expectedMeasurement===undefined){
+            if(!initializing){
+              initializing=true;
+              void resetDeviceAi(monitoringDeviceId,resetRequest.signal,'SAME_SUBJECT',undefined,true)
+                .then(result=>{if(active && !resetRequest.signal.aborted)expectedMeasurement=result.measurement_id;})
+                .catch(()=>{
+                  if(active && !resetRequest.signal.aborted){
+                    initializationFailed=true;setConnectionTimedOut(true);
+                    setConnectionError('Chưa khởi tạo được lượt đo mới. Kiểm tra ESP rồi thử kết nối lại.');
+                  }
+                });
+            }
+            return; // Old sensor/AI frames cannot stand in for a reset ACK.
+          }
+          if(life.measurement_id!==expectedMeasurement)return;
+          initialized=true;
+        }
         const previous = streamsRef.current.get(telemetry.device_id) ?? null;
         const next = updateTelemetryStream(previous, telemetry, receivedAtMs);
         if (next === previous) return;
@@ -192,6 +216,7 @@ export function useLiveTelemetry(staleTimeoutMs = 5000) {
 
     return () => {
       active = false;
+      resetRequest.abort();
       window.clearInterval(statusTimer);
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       document.removeEventListener("visibilitychange", resume);
@@ -230,6 +255,7 @@ export function useLiveTelemetry(staleTimeoutMs = 5000) {
     if (deviceId !== currentDeviceId) {
       attemptStartedAt.current = null;
       setConnectionTimedOut(false);
+      setConnectionError('');
       setMonitoringDeviceId(null);
       setSelectedDeviceId(deviceId);
     }
@@ -238,12 +264,18 @@ export function useLiveTelemetry(staleTimeoutMs = 5000) {
     if (!currentDeviceId) return;
     attemptStartedAt.current = performance.now();
     setConnectionTimedOut(false);
+    setConnectionError('');setFreshDeviceIds(new Set());
+    const cleared=new Map(streamsRef.current);cleared.delete(currentDeviceId);
+    streamsRef.current=cleared;setStreams(cleared);
     setMonitoringDeviceId(currentDeviceId);
     setConnectionAttempt(value => value + 1);
   };
   const disconnectDevice = () => {
     attemptStartedAt.current = null;
     setConnectionTimedOut(false);
+    setConnectionError('');setFreshDeviceIds(new Set());
+    const cleared=new Map(streamsRef.current);if(currentDeviceId)cleared.delete(currentDeviceId);
+    streamsRef.current=cleared;setStreams(cleared);
     setMonitoringDeviceId(null);
   };
   const resetAiWindow = async (deviceId: string | null = currentDeviceId, subjectId?:string) => {
@@ -266,6 +298,6 @@ export function useLiveTelemetry(staleTimeoutMs = 5000) {
     historySeconds: stream ? (stream.telemetry.timestamp_ms - stream.firstTimestampMs) / 1000 : 0,
     connected: connectionStatus === "live", backendConnected, connectionStatus,
     deviceIds, selectedDeviceId: currentDeviceId, setSelectedDeviceId: chooseDevice,
-    monitoring, connectionTimedOut, connectDevice, disconnectDevice, resetAiWindow,
+    monitoring, connectionTimedOut, connectionError, connectDevice, disconnectDevice, resetAiWindow,
   };
 }

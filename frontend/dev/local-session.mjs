@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { readPwaSetupStatus } from './pwa-setup-status.mjs';
 
 const ENDPOINT = "/__local/session";
 const ORIGIN = "http://localhost:5173";
@@ -49,6 +50,7 @@ export function localSessionMiddleware({
   lanHost = "",
   lanHosts = [],
   fetchImpl = fetch,
+  pwaDirectory,
 }) {
   const target = new URL(backendUrl);
   if (target.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(target.hostname)
@@ -58,6 +60,16 @@ export function localSessionMiddleware({
 
   return async function middleware(request, response, next) {
     const pathname = request.url?.split("?")[0];
+
+    if (pathname === '/__local/pwa-status') {
+      if (request.method !== 'POST') {
+        response.setHeader('Allow', 'POST');
+        return reply(response, 405, { error: 'METHOD_NOT_ALLOWED' });
+      }
+      if (!isLoopbackSameOrigin(request)) return reply(response, 403, { error: 'OPEN_LOCALHOST' });
+      if (request.url !== pathname) return reply(response, 400, { error: 'UNEXPECTED_QUERY' });
+      return reply(response, 200, await readPwaSetupStatus(pwaDirectory));
+    }
 
     if (pathname === ENDPOINT) {
       if (request.method !== "POST") {

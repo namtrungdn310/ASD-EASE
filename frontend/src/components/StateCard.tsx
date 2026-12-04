@@ -1,5 +1,8 @@
+import { formatProbability } from '../utils/probability';
 import type { EngineeringState } from "../types/telemetry";
 import type { StressTier } from "../utils/stressTier";
+import { stressTierLabel } from "../utils/stressTier";
+import { formatDuration } from '../utils/duration';
 
 const labels: Record<EngineeringState, string> = {
   NORMAL: "Bình thường",
@@ -12,7 +15,7 @@ export function StateCard({
   state,
   stressTier,
   probability,
-  period,
+  durationSeconds,
   countdown,
   graceCountdown,
   modelVersion,
@@ -22,7 +25,7 @@ export function StateCard({
   state?: EngineeringState;
   stressTier?: StressTier;
   probability?: number | null;
-  period?: string | null;
+  durationSeconds?: number | null;
   countdown?: number | null;
   graceCountdown?: number | null;
   modelVersion?: string;
@@ -33,7 +36,7 @@ export function StateCard({
     live &&
     state !== undefined &&
     (synthetic || (modelVersion !== undefined && modelVersion !== "none"));
-  const showTierBadge =
+  const hasStressTier =
     available &&
     state === "ATTENTION" &&
     (stressTier === "MODERATE" || stressTier === "HIGH");
@@ -46,33 +49,32 @@ export function StateCard({
           className="analysis-state"
           data-missing={!available}
           data-state={available ? state : undefined}
-          data-tier={showTierBadge ? stressTier : undefined}
+          data-tier={hasStressTier ? stressTier : undefined}
+          data-grace={available && graceCountdown != null}
         >
-          <strong>{available && state !== undefined ? labels[state] : "—"}</strong>
-          {showTierBadge && (
-            <span className="stress-tier-pill" data-tier={stressTier}>
-              {stressTier === "HIGH" ? "Mức cao" : "Mức vừa"}
+          <strong>{available && state !== undefined ? hasStressTier && stressTier ? stressTierLabel(stressTier) : labels[state] : "—"}</strong>
+          {available && graceCountdown != null ? (
+            <span className="analysis-countdown analysis-grace-countdown" role="timer" aria-label="Thời gian chờ tín hiệu trở lại">
+              Chờ tín hiệu: {graceCountdown}s
             </span>
-          )}
-          {available && (countdown != null || graceCountdown != null) && (
-            <span className="analysis-countdown" title={graceCountdown != null ? "Chờ tín hiệu trở lại" : "Lần cập nhật tiếp theo"}>
-              ({countdown != null ? `${countdown}s` : ""}
-              {countdown != null && graceCountdown != null ? " | " : ""}
-              {graceCountdown != null ? `${graceCountdown}s` : ""})
-            </span>
-          )}
+          ) : available && countdown != null ? (
+            <span className="analysis-countdown" role="timer"
+              aria-label={state === 'CALIBRATING' ? `Hiệu chuẩn còn ${countdown} giây` : `Dự đoán tiếp theo sau ${countdown} giây`}
+              title={state === 'CALIBRATING' ? 'Thời gian hiệu chuẩn còn lại' : 'Dự đoán AI tiếp theo'}>({countdown}s)</span>
+          ) : null}
         </dd>
       </div>
       <div>
         <dt>Khoảng thời gian</dt>
-        <dd className="prediction-period" data-missing={!available || !period}>
-          {available && period ? period : "—"}
+        <dd className="prediction-period" data-missing={!available || durationSeconds==null}
+          title="Thời gian duy trì trạng thái cảnh báo hiện tại">
+          {available && durationSeconds!=null ? formatDuration(durationSeconds) : "—"}
         </dd>
       </div>
       <div>
         <dt>Xác suất</dt>
         <dd className="prediction-probability" data-missing={!available || probability == null}>
-          {available && probability != null ? `${Math.round(probability * 100)}%` : "—"}
+          {available && probability != null ? formatProbability(probability) : "—"}
         </dd>
       </div>
     </dl>

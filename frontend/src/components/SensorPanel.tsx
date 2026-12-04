@@ -6,7 +6,7 @@ import { PanelTitle } from "./PanelTitle";
 
 export function SensorPanel({ title, icon: Icon, value, unit, detail, quality, live = false, footer, children }: {
   title: string; icon: LucideIcon; value: string; unit: string;
-  detail?: ReactNode; children: ReactNode; quality?: QualityReading; live?: boolean; footer?: ReactNode;
+  detail?: ReactNode; children?: ReactNode; quality?: QualityReading; live?: boolean; footer?: ReactNode;
 }) {
   return <section className="sensor-panel" aria-label={`${title}, đơn vị ${unit}`}>
     <div className="sensor-heading">
@@ -19,7 +19,7 @@ export function SensorPanel({ title, icon: Icon, value, unit, detail, quality, l
         {detail && <div className="sensor-detail">{detail}</div>}
       </div>
     </div>
-    <div className="sensor-visual">{children}</div>
+    {children != null && <div className="sensor-visual">{children}</div>}
     {footer && <p className="sensor-footer">{footer}</p>}
   </section>;
 }

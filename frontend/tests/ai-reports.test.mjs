@@ -5,7 +5,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
-let server, eventTime, listAiReportPage, clearAiReports, getAiEventHistory, AiReports, formatDuration, reportReason, buildEventWindowData, PredictionPanel, Dashboard, updateTelemetryStream, resetStreamAiWindow;
+let server, eventTime, listAiReportPage, clearAiReports, getAiEventHistory, AiReports, formatDuration, reportReason, reportWindowTicks, buildEventWindowData, buildEventHeartRateData, PredictionPanel, Dashboard, updateTelemetryStream, resetStreamAiWindow;
 const workspaceFixture = "__asdWorkspaceNavigationTest";
 before(async () => {
   server = await createServer({ root: fileURLToPath(new URL("../", import.meta.url)),
@@ -25,8 +25,9 @@ before(async () => {
       } }],
   });
   ({ eventTime, listAiReportPage, clearAiReports, getAiEventHistory } = await server.ssrLoadModule("/src/api/reports.ts"));
-  ({ AiReports, formatDuration } = await server.ssrLoadModule("/src/pages/AiReports.tsx"));
-  ({ reportReason, buildEventWindowData } = await server.ssrLoadModule("/src/utils/reportHistory.ts"));
+  ({ AiReports } = await server.ssrLoadModule("/src/pages/AiReports.tsx"));
+  ({ formatDuration } = await server.ssrLoadModule("/src/utils/duration.ts"));
+  ({ reportReason, reportWindowTicks, buildEventWindowData, buildEventHeartRateData } = await server.ssrLoadModule("/src/utils/reportHistory.ts"));
   ({ PredictionPanel } = await server.ssrLoadModule("/src/components/PredictionPanel.tsx"));
   ({ Dashboard } = await server.ssrLoadModule("/src/pages/Dashboard.tsx"));
   ({ updateTelemetryStream, resetStreamAiWindow } = await server.ssrLoadModule("/src/utils/telemetryStream.ts"));
@@ -95,7 +96,15 @@ test("formatDuration formats seconds <= 59 and minutes + seconds > 59", () => {
 
 test("missing explanation stays unknown regardless of probability", () => {
   assert.equal(reportReason({ reason: "Tùy biến" }), "Tùy biến");
-  for (const probability of [.4, .58, .75, .99]) assert.equal(reportReason({ reason: null, probability }), "—");
+  for (const probability of [.4, .58, .75, .99]) assert.equal(reportReason({ reason: null, probability }), "Chưa lưu lý do cảnh báo");
+  assert.equal(reportReason({ reason: "  " }), "Chưa lưu lý do cảnh báo");
+});
+
+test('report window uses six ten-second intervals without extending a shorter saved window', () => {
+  assert.deepEqual(reportWindowTicks(53000,113000),[53000,63000,73000,83000,93000,103000,113000]);
+  assert.deepEqual(reportWindowTicks(0,12000),[0,10000,12000]);
+  assert.deepEqual(reportWindowTicks(3000,3000),[3000]);
+  assert.deepEqual(reportWindowTicks(3,1),[]);
 });
 
 const historyFrame = (timestamp_ms, hr_bpm) => ({
@@ -111,6 +120,21 @@ const historyResponse = (e, frames = []) => ({ event_id: e.last_event_id, device
   window_start_ms: Math.max(0, e.end_timestamp_ms - 60000), window_end_ms: e.end_timestamp_ms,
   window_kind: "observation_context", model_window_known: false, truncated: false,
   status: "available", items: frames.map((t, i) => ({ id: i + 1, received_at: "2026-12-02T00:00:00Z", telemetry: t })) });
+
+test('detail follows the exact inference explaining the peak, not the last packet of the episode',async()=>{
+  const original=globalThis.fetch;
+  const e=event(1,80,{schema_version:'1.1',timestamp_ms:60000,last_event_id:12,end_timestamp_ms:80000,
+    reason_event_id:5,reason_timestamp_ms:70000});
+  globalThis.fetch=async url=>{
+    assert.equal(url.pathname,'/api/v1/reports/ai/5/history');
+    return {ok:true,json:async()=>historyResponse({...e,last_event_id:5,end_timestamp_ms:70000},[historyFrame(69000,85)])};
+  };
+  try{
+    const history=await getAiEventHistory(e,new AbortController().signal);
+    assert.equal(history.event_id,5);
+    assert.equal(history.window_end_ms,70000);
+  }finally{globalThis.fetch=original;}
+});
 
 test('shared history uses the recorded boot to session offset and excludes the window end',async()=>{
   const original=globalThis.fetch;
@@ -149,6 +173,39 @@ test("report points use only saved device timestamps, keep null HR and mark pack
   assert.equal(result.points[0].ax, -1);
   assert.ok(result.points.every(p => !("hrForecast" in p)));
   assert.equal(result.windowEndMs, 12000); // Không dùng UTC nhận gói làm OX.
+});
+
+test('report replays HR continuation without changing saved values or bridging packet gaps', () => {
+  const e = event(1, 30);
+  const frames = Array.from({length:17}, (_,i) => ({...historyFrame((i+1)*1000,i===0?80:null),firmware_version:'0.5.4-shared32-rr'}));
+  const history = historyResponse(e, frames);
+  const before = JSON.stringify(history);
+  const points = buildEventHeartRateData(history);
+  assert.equal(points[1].hr,null);
+  assert.equal(points[1].hrForecast,80);
+  assert.equal(points[15].hrForecast,80);
+  assert.equal(points[16].hrForecast,null);
+  assert.equal(JSON.stringify(history),before);
+  const gap = buildEventHeartRateData(historyResponse(e,[frames[0],frames[1],frames[9]]));
+  assert.equal(gap.at(-1).hrForecast,null);
+  assert.equal(gap.find(p=>p.time===2001).hrForecast,null);
+  assert.ok(buildEventHeartRateData(historyResponse(e,[historyFrame(1000,80),historyFrame(2000,null)]))
+    .every(p=>p.hrForecast===null));
+});
+
+test('report continuation stops at lost contact and measurement changes, using actual beat age', () => {
+  const e = event(1, 30);
+  const frame = (at, hr, measurement='1', noContact=false) => ({...historyFrame(at,hr),schema_version:'1.3',
+    signal_quality:{hr:{reason:noContact?'no_contact':'ok'}},
+    inference:{lifecycle:{version:3,measurement_id:measurement,measurement_state:noContact?'GRACE':'READY',
+      observed_at_boot_ms:at+5000,hr_measured_at_boot_ms:6000}}});
+  const contact = buildEventHeartRateData(historyResponse(e,[frame(3000,80),frame(4000,null),frame(5000,null,'1',true)]));
+  assert.equal(contact[1].hrForecast,80);
+  assert.equal(contact[2].hrForecast,null);
+  const changed = buildEventHeartRateData(historyResponse(e,[frame(3000,80),frame(4000,null,'2')]));
+  assert.equal(changed[1].hrForecast,null);
+  const aged = buildEventHeartRateData(historyResponse(e,Array.from({length:15},(_,i)=>frame((i+3)*1000,i===0?80:null))));
+  assert.equal(aged.at(-1).hrForecast,null); // Beat at 1s, not the packet at 3s.
 });
 
 test("history API validates boot, source, model, range and per-sample identity", async () => {
@@ -197,10 +254,16 @@ test("report ignores a late previous selection and reloads saved history on remo
   const originalFetch = globalThis.fetch;
   const a = event(1, 12, { schema_version: "1.1" });
   const b = event(2, 13, { boot_id: null, model_version: null, firmware_version: null, schema_version: null,
-                         data_origin: "UNKNOWN", history_available: false });
-  let releaseOld, oldSignal, loaded = false, root;
+                         data_origin: "UNKNOWN", history_available: false, reason: 'Đóng góp tăng điểm: nhóm nhịp tim.' });
+  let releaseOld, oldSignal, loaded = false, root, poll;
+  const nativeTimeout = dom.window.setTimeout.bind(dom.window);
+  dom.window.setTimeout = (fn, ms, ...args) => {
+    if (ms === 5000) { poll = fn; return 123456; }
+    return nativeTimeout(fn,ms,...args);
+  };
+  let rows = [a,b];
   globalThis.fetch = async (url, options) => {
-    if (url.pathname === "/api/v1/reports/ai") return { ok: true, json: async () => ({ items: [a, b], total: 2, page: 1, page_size: 10 }) };
+    if (url.pathname === "/api/v1/reports/ai") return { ok: true, json: async () => ({ items: rows, total: rows.length, page: 1, page_size: 10 }) };
     if (url.pathname.endsWith("/1/history")) {
       if (!loaded) {
         oldSignal = options.signal;
@@ -215,6 +278,17 @@ test("report ignores a late previous selection and reloads saved history on remo
     root = createRoot(container);
     await React.act(async () => { root.render(React.createElement(AiReports, { deviceId: "ESP-001" })); });
     assert.equal(container.querySelectorAll("tbody tr").length, 2);
+    assert.equal(container.querySelectorAll('th[scope="col"]').length,5);
+    assert.equal(container.querySelector('.report-table-body').tagName, 'TBODY');
+    assert.equal(container.querySelector('.report-table-body thead'), null, 'column names stay outside the scrolling records');
+    assert.equal(container.querySelector('.report-table-body').tabIndex, 0, 'records can be scrolled with the keyboard');
+    assert.ok(container.querySelector('.report-reason').textContent.includes('Chưa lưu lý do cảnh báo'));
+    assert.ok(container.querySelectorAll('.report-reason')[1].textContent.includes('Đóng góp tăng điểm: nhóm nhịp tim.'));
+    assert.equal(container.querySelector('.report-select-button').getAttribute('aria-pressed'),'true');
+    assert.equal(container.querySelector('tr[role="button"]'),null,'table rows keep native table semantics');
+    assert.equal(container.querySelector('.report-state .report-status').textContent,'Căng thẳng');
+    assert.ok(container.querySelector('.report-state small').textContent.includes('Chưa rõ mức'));
+    assert.equal(container.querySelector('.report-tier-tag'),null,'status is a single contained label');
     await React.act(async () => container.querySelectorAll("tbody tr")[1].click());
     assert.equal(oldSignal.aborted, true);
     assert.ok(container.textContent.includes("Không có dữ liệu đo đã lưu"));
@@ -229,6 +303,11 @@ test("report ignores a late previous selection and reloads saved history on remo
     assert.ok(container.querySelector(".recharts-surface"));
     assert.ok(!container.textContent.includes("Nhịp duy trì"));
     assert.ok(!container.textContent.includes("PPG tăng cao"));
+    rows=[event(3,14),a,b];
+    await React.act(async()=>poll());
+    const selected=container.querySelectorAll('.report-select-button');
+    assert.equal(selected[0].getAttribute('aria-pressed'),'false');
+    assert.equal(selected[1].getAttribute('aria-pressed'),'true','a new row must not steal the current detail selection');
   } finally {
     if (root) await React.act(async () => root.unmount());
     dom.window.close();
@@ -260,7 +339,7 @@ test("PredictionPanel displays countdown for CALIBRATING (60s) and NORMAL/ATTENT
   const htmlCalib20 = renderToStaticMarkup(React.createElement(PredictionPanel, { telemetry: baseTelemetry, points: calibPoints20, live: true }));
   assert.ok(htmlCalib20.includes("(41s)"));
 
-  // CALIBRATING with loose wrist (no_contact): main countdown stays at 51s, grace counts down | 5s, | 4s
+  // During contact grace, show its explicit countdown rather than the paused warmup timer.
   const looseTelemetry = {
     ...baseTelemetry,
     signal_quality: { ...baseTelemetry.signal_quality, hr: { status: "unavailable", score: 0, reason: "no_contact" } }
@@ -270,7 +349,7 @@ test("PredictionPanel displays countdown for CALIBRATING (60s) and NORMAL/ATTENT
     { time: 11, predictionState: "CALIBRATING", probability: null, hrNoContact: true }
   ];
   const htmlLoose1 = renderToStaticMarkup(React.createElement(PredictionPanel, { telemetry: looseTelemetry, points: loosePoints1, live: true }));
-  assert.ok(htmlLoose1.includes("(51s | 5s)"));
+  assert.ok(htmlLoose1.includes("Chờ tín hiệu: 5s"));
 
   const loosePoints2 = [
     ...Array.from({ length: 10 }, (_, i) => ({ time: i + 1, predictionState: "CALIBRATING", probability: null })),
@@ -278,7 +357,7 @@ test("PredictionPanel displays countdown for CALIBRATING (60s) and NORMAL/ATTENT
     { time: 12, predictionState: "CALIBRATING", probability: null, hrNoContact: true }
   ];
   const htmlLoose2 = renderToStaticMarkup(React.createElement(PredictionPanel, { telemetry: looseTelemetry, points: loosePoints2, live: true }));
-  assert.ok(htmlLoose2.includes("(51s | 4s)"));
+  assert.ok(htmlLoose2.includes("Chờ tín hiệu: 4s"));
 
   // NORMAL with 1 sample -> (10s)
   const normalTelemetry = { ...baseTelemetry, prediction: { state: "NORMAL", probability: 0.3 } };
@@ -297,7 +376,7 @@ test("PredictionPanel displays countdown for CALIBRATING (60s) and NORMAL/ATTENT
   const htmlNormal3 = renderToStaticMarkup(React.createElement(PredictionPanel, { telemetry: normalTelemetry, points: normalPoints3, live: true }));
   assert.ok(htmlNormal3.includes("(8s)"));
 
-  // NORMAL with loose wrist (no_contact): main 10s countdown pauses at (8s), 5s grace counts down | 5s, | 4s
+  // NORMAL with contact loss retains the last result and labels the grace timer explicitly.
   const looseNormalTelemetry = {
     ...normalTelemetry,
     signal_quality: { ...normalTelemetry.signal_quality, hr: { status: "unavailable", score: 0, reason: "no_contact" } }
@@ -308,7 +387,7 @@ test("PredictionPanel displays countdown for CALIBRATING (60s) and NORMAL/ATTENT
   ];
   const htmlNormalLoose1 = renderToStaticMarkup(React.createElement(PredictionPanel, { telemetry: looseNormalTelemetry, points: normalLoosePoints1, live: true }));
   assert.ok(htmlNormalLoose1.includes("Bình thường"));
-  assert.ok(htmlNormalLoose1.includes("(8s | 5s)"));
+  assert.ok(htmlNormalLoose1.includes("Chờ tín hiệu: 5s"));
 
   const normalLoosePoints2 = [
     ...normalPoints3,
@@ -316,9 +395,9 @@ test("PredictionPanel displays countdown for CALIBRATING (60s) and NORMAL/ATTENT
     { time: 65, predictionState: "NORMAL", probability: 0.3, hrNoContact: true, noContactSeconds: 2 }
   ];
   const htmlNormalLoose2 = renderToStaticMarkup(React.createElement(PredictionPanel, { telemetry: looseNormalTelemetry, points: normalLoosePoints2, live: true }));
-  assert.ok(htmlNormalLoose2.includes("(8s | 4s)"));
+  assert.ok(htmlNormalLoose2.includes("Chờ tín hiệu: 4s"));
 
-  // ATTENTION with loose wrist: shows "Căng thẳng" with (8s | 5s)
+  // ATTENTION uses the same explicit grace label.
   const attentionTelemetry = { ...baseTelemetry, prediction: { state: "ATTENTION", probability: 0.85 } };
   const looseAttentionTelemetry = {
     ...attentionTelemetry,
@@ -333,7 +412,7 @@ test("PredictionPanel displays countdown for CALIBRATING (60s) and NORMAL/ATTENT
   ];
   const htmlAttentionLoose = renderToStaticMarkup(React.createElement(PredictionPanel, { telemetry: looseAttentionTelemetry, points: attentionPoints, live: true }));
   assert.ok(htmlAttentionLoose.includes("Căng thẳng"));
-  assert.ok(htmlAttentionLoose.includes("(8s | 5s)"));
+  assert.ok(htmlAttentionLoose.includes("Chờ tín hiệu: 5s"));
 
   // Contact lost > 5s from NORMAL/ATTENTION while still off wrist -> UNCERTAIN (never back to CALIBRATING 60s)
   const normalLoosePoints6 = [
@@ -374,7 +453,7 @@ test("updateTelemetryStream preserves 5s grace countdown when ATTENTION drops to
     stream = updateTelemetryStream(stream, makeTel(64 + i, "CALIBRATING", null, reason), (64 + i) * 1000);
     const html = renderToStaticMarkup(React.createElement(PredictionPanel, { telemetry: stream.telemetry, points: stream.points, live: true }));
     assert.ok(html.includes("Căng thẳng"), `second ${i + 1} should keep Căng thẳng`);
-    assert.ok(html.includes(`(8s | ${5 - i}s)`), `second ${i + 1} should show (8s | ${5 - i}s), got: ${html}`);
+    assert.ok(html.includes(`Chờ tín hiệu: ${5 - i}s`), `second ${i + 1} should show explicit grace countdown, got: ${html}`);
   }
 
   // At 6th second (> 5s grace), resets to CALIBRATING (60s)
@@ -520,7 +599,7 @@ test("HR pulse lost > 15s with weak_signal still triggers 5s grace countdown dur
       telemetry: stream.telemetry, points: stream.points, live: true,
     }));
     assert.ok(html.includes("Bình thường"), `grace ${g} should keep Bình thường`);
-    assert.ok(html.includes(`| ${6 - g}s)`), `grace ${g} should show | ${6 - g}s), got: ${html}`);
+    assert.ok(html.includes(`Chờ tín hiệu: ${6 - g}s`), `grace ${g} should show explicit grace countdown, got: ${html}`);
   }
 });
 
@@ -560,7 +639,7 @@ test("sidebar navigation retains monitoring, metadata and controls while reports
     assert.equal(container.querySelectorAll(".sidebar-device-info dl > div").length, 3);
     assert.ok(container.querySelector(".sidebar-device-info .sidebar-footnote"));
     assert.equal(container.querySelector('[aria-label="Xem đối tượng thu thập"]'),null);
-    assert.ok(container.querySelector('[aria-label="Gán nhãn dữ liệu đã thu"]'));
+    assert.equal(container.querySelector('[aria-label="Gán nhãn dữ liệu đã thu"]'),null);
     await act(async () => container.querySelector(".sidebar-toggle").click());
     assert.equal(container.querySelector(".workspace-shell").dataset.sidebarCollapsed, "true");
     assert.equal(container.querySelector(".sidebar-toggle").getAttribute("aria-expanded"), "false");
@@ -588,6 +667,20 @@ test("sidebar navigation retains monitoring, metadata and controls while reports
     assert.equal(container.querySelectorAll(".report-table-card tbody tr").length, 10);
     assert.equal(globalThis[workspaceFixture].mounts, 1);
     assert.equal(globalThis[workspaceFixture].unmounts, 0);
+    const links = [...container.querySelectorAll('.sidebar-nav a')];
+    assert.deepEqual(links.map(link => link.getAttribute('href')), ['#devices', '#reports', '#guide']);
+    await act(async () => {
+      container.querySelector('a[href="#guide"]').click();
+    });
+    const guideDeadline = Date.now() + 3000;
+    while (!container.querySelector('.setup-guide') && Date.now() < guideDeadline) {
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    }
+    assert.ok(container.querySelector('.setup-guide'));
+    assert.equal(container.querySelector('a[href="#guide"]').getAttribute('aria-current'), 'page');
+    assert.ok(container.querySelector('.guide-workspace'));
+    assert.equal(globalThis[workspaceFixture].mounts, 1, 'guide navigation keeps the monitoring hook mounted');
+    assert.equal(globalThis[workspaceFixture].unmounts, 0);
     await act(async () => {
       container.querySelector('a[href="#devices"]').click();
       await new Promise(resolve => setTimeout(resolve, 0));
@@ -597,7 +690,7 @@ test("sidebar navigation retains monitoring, metadata and controls while reports
       prediction: { state: "ATTENTION", probability: .8 } };
     await act(async () => root.render(React.createElement(Dashboard)));
     assert.equal(container.querySelector(".prediction-alert-summary"), null);
-    assert.equal(container.querySelector(".prediction-period").textContent, "—");
+    assert.equal(container.querySelector(".prediction-period").textContent, "1 giây");
     await act(async () => container.querySelector(".prediction-details-button").click());
     assert.ok(container.querySelector(".report-history-card"));
     await act(async () => container.querySelector('a[href="#devices"]').click());

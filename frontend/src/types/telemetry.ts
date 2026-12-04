@@ -21,6 +21,10 @@ export interface MetricQuality {
 export interface LegacyQuality { ppg: number; gsr: number; imu: number }
 
 export type MeasurementState = 'WAITING'|'WARMING'|'READY'|'GRACE'|'WAITING_HR';
+export interface InferenceExplanation {
+  version: 1; method: 'lr-logit-v1';
+  bias: number; hr: number; gsr: number; motion: number; availability: number;
+}
 export type InferenceLifecycle = {window_seconds:number;next_inference_ms:number;observed_at_boot_ms:number;window_end_boot_ms:number;tier:'NONE'|'MODERATE'|'HIGH'} & (
   {version:1;grace_remaining_ms?:never} | {version:2;grace_remaining_ms:number} |
   {version:3;grace_remaining_ms:number;measurement_id:string;measurement_state:MeasurementState;
@@ -32,6 +36,7 @@ interface TelemetryBase {
   inference?: {sequence:number; evaluated_at_boot_ms:number; nominal_window_ms:60000;
     feature_version:'edge-features-v1'|'shared-stress-1hz-v1'; policy_version:'edge-policy-v1'|'shared-model-v1'|'shared-alert-v2';
     raw_probability:number|null; calibrated_probability:number|null; reason_code:string;
+    explanation?: InferenceExplanation|null;
     lifecycle?: InferenceLifecycle|null} | null;
   device_id: string;
   session_id: string | null;
@@ -64,6 +69,7 @@ export interface ChartPoint {
   hrNoContact?: boolean;
   hrMeasuredAtSeconds?: number;
   measurementId?: string;
+  measurementState?: MeasurementState;
   gsr: number | null;
   movement: number | null;
   ax: number | null;

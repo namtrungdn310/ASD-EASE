@@ -23,11 +23,13 @@ export async function listDevices(signal: AbortSignal): Promise<DeviceOption[]> 
     .sort((a, b) => (Date.parse(b.last_seen_at ?? "") || 0) - (Date.parse(a.last_seen_at ?? "") || 0) || a.device_id.localeCompare(b.device_id));
 }
 
-export async function resetDeviceAi(deviceId: string, signal?: AbortSignal, resetKind:'SAME_SUBJECT'|'NEW_SUBJECT'='SAME_SUBJECT',subjectId?:string): Promise<void> {
+export async function resetDeviceAi(deviceId: string, signal?: AbortSignal, resetKind:'SAME_SUBJECT'|'NEW_SUBJECT'='SAME_SUBJECT',subjectId?:string,restartCapture=false): Promise<{measurement_id?:string}> {
   signal=signal?AbortSignal.any([signal,AbortSignal.timeout(35000)]):AbortSignal.timeout(35000);
   const url = `${apiRoot()}/devices/${encodeURIComponent(deviceId)}/ai-reset`;
+  const body=restartCapture?{reset_kind:'SAME_SUBJECT',restart_capture:true,monitoring_id:crypto.randomUUID()}:
+    resetKind==='NEW_SUBJECT'?{reset_kind:resetKind,subject_id:subjectId}:null;
   const send = () => fetch(url, { method: "POST", credentials: "include", cache: "no-store", signal,
-    ...(resetKind==='NEW_SUBJECT'?{headers:{'Content-Type':'application/json'},body:JSON.stringify({reset_kind:resetKind,subject_id:subjectId})}:{}) });
+    ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}) });
   let response = await send();
   if (response.status === 401 && import.meta.env.DEV && typeof window !== "undefined" && isLoopbackHostname(window.location.hostname)) {
     await openLocalSession(signal ?? new AbortController().signal);
@@ -52,7 +54,10 @@ export async function resetDeviceAi(deviceId: string, signal?: AbortSignal, rese
       credentials:'include',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(5000)])});
     if(!checked.ok)throw new Error('AI_RESET_STATUS_UNAVAILABLE');
     const status=await checked.json();
-    if(status.status==='APPLIED')return;
+    if(status.status==='APPLIED'){
+      if(restartCapture && typeof status.measurement_id!=='string')throw new Error('AI_RESET_MEASUREMENT_REQUIRED');
+      return {measurement_id:status.measurement_id};
+    }
     if(status.status!=='PENDING')throw new Error('AI_RESET_NOT_APPLIED');
     await new Promise(resolve=>setTimeout(resolve,250));
   }

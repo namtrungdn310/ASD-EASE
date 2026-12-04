@@ -22,6 +22,21 @@ function frame(){return {
     feature_version:'shared-stress-1hz-v1',policy_version:'shared-model-v1',raw_probability:.7,calibrated_probability:null,
     reason_code:'PARTIAL_EVIDENCE',lifecycle:{version:1,window_seconds:60,next_inference_ms:8000,
       observed_at_boot_ms:72000,window_end_boot_ms:70000,tier:'MODERATE'}}};}
+test('linear explanation is optional, bounded and tied to the unchanged raw probability',()=>{
+  const packet=frame();
+  packet.inference.explanation={version:1,method:'lr-logit-v1',bias:Math.log(.7/.3)-2,
+    hr:3,gsr:-2,motion:1,availability:0};
+  let parsed=parseTelemetry(JSON.stringify(packet));
+  assert.ok(parsed);
+  assert.equal(parsed.prediction.probability,.7);
+  for(const patch of [{hr:true},{hr:'3'},{hr:1e7},{hr:0},{method:'unknown'},{diagnosis:'stress'}]){
+    const bad=structuredClone(packet);
+    Object.assign(bad.inference.explanation,patch);
+    assert.equal(parseTelemetry(JSON.stringify(bad)),null);
+  }
+  packet.inference.explanation=null;assert.ok(parseTelemetry(JSON.stringify(packet)));
+  delete packet.inference.explanation;assert.ok(parseTelemetry(JSON.stringify(packet)));
+});
 test('legacy lifecycle v1 remains readable without client-invented recalibration',()=>{
   const packet=parseTelemetry(JSON.stringify(frame()));assert.ok(packet);
   assert.deepEqual(computeCountdown(packet,[],true,true),{countdown:8,graceCountdown:null,effectiveState:'ATTENTION'});

@@ -13,8 +13,18 @@ function isAxisVector(value: unknown): boolean {
 const counter=(v:unknown):v is number=>Number.isSafeInteger(v) && Number(v)>=0;
 function isInference(value: unknown): boolean {
   if(value===null)return true;
-  if(!isRecord(value) || ![8,9].includes(Object.keys(value).length) ||
-    Object.keys(value).some(k=>!['sequence','evaluated_at_boot_ms','nominal_window_ms','feature_version','policy_version','raw_probability','calibrated_probability','reason_code','lifecycle'].includes(k)))return false;
+  if(!isRecord(value) || ![8,9,10].includes(Object.keys(value).length) ||
+    Object.keys(value).some(k=>!['sequence','evaluated_at_boot_ms','nominal_window_ms','feature_version','policy_version','raw_probability','calibrated_probability','reason_code','lifecycle','explanation'].includes(k)))return false;
+  if(value.explanation!=null){
+    const e=value.explanation, terms=['bias','hr','gsr','motion','availability'];
+    if(!isRecord(e) || Object.keys(e).length!==7 || Object.keys(e).some(k=>!['version','method',...terms].includes(k)) ||
+      e.version!==1 || e.method!=='lr-logit-v1' || !terms.every(k=>isNumberInRange(e[k],-1e6,1e6)) ||
+      value.feature_version!=='shared-stress-1hz-v1' || !counter(value.sequence) || value.sequence===0 ||
+      !isNumberInRange(value.raw_probability,0,1))return false;
+    const z=terms.reduce((sum,k)=>sum+Number(e[k]),0);
+    const probability=z>=0?1/(1+Math.exp(-z)):Math.exp(z)/(1+Math.exp(z));
+    if(Math.abs(probability-Number(value.raw_probability))>.0001)return false;
+  }
   const life=value.lifecycle;
   if(life!=null){
     if(!isRecord(life) || ![1,2,3].includes(life.version as number))return false;

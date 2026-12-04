@@ -15,6 +15,9 @@ export interface TeacherAlertItem {
   triggered_at: string;
   timestamp_ms: number;
   probability: number;
+  peak_probability?: number | null;
+  peak_at?: string | null;
+  peak_timestamp_ms?: number | null;
   hold_seconds: number;
   hr_bpm: number | null;
   gsr_raw: number | null;
@@ -68,11 +71,14 @@ export interface TelegramConfigStatus {
 export interface AlertStatusResponse {
   tracker?: DeviceAlertTrackerSnapshot;
   trackers?: DeviceAlertTrackerSnapshot[];
+  pending_alert?: TeacherAlertItem | null;
   recent_alerts: TeacherAlertItem[];
   telegram: TelegramConfigStatus;
 }
 
 export interface TeacherAccessPinInfo {
+  pairId: string;
+  expiresAtMs: number;
   lanHost: string | null;
   teacherUrl: string;
   pairUrl: string;
@@ -84,7 +90,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-async function fetchWithOperatorRetry(url: URL, init: RequestInit, signal?: AbortSignal): Promise<Response> {
+export async function fetchWithOperatorRetry(url: URL, init: RequestInit, signal?: AbortSignal): Promise<Response> {
   const bounded = signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000);
   const send = () => fetch(url, { ...init, credentials: "include", cache: "no-store", signal: bounded });
   let response = await send();
@@ -138,76 +144,79 @@ export async function acknowledgeTeacherAlert(
   return data.alert;
 }
 
-export async function snoozeTeacherAlert(deviceId: string, minutes = 3): Promise<void> {
-  const base = getApiBaseUrl().replace(/\/$/, "");
-  const url = new URL(`${base}/api/v1/alerts/snooze`);
-  const response = await fetchWithOperatorRetry(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ device_id: deviceId, minutes }),
-  });
-  if (!response.ok) throw new Error("SNOOZE_FAILED");
-}
-
-export async function triggerTestTeacherAlert(deviceId: string, signal?: AbortSignal): Promise<{
-  alert: TeacherAlertItem;
-  telegram: TelegramConfigStatus;
-}> {
-  const base = getApiBaseUrl().replace(/\/$/, "");
-  const url = new URL(`${base}/api/v1/alerts/test`);
-  const response = await fetchWithOperatorRetry(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ device_id: deviceId }),
-  }, signal);
-  if (!response.ok) throw new Error("TEST_ALERT_FAILED");
-  return (await response.json()) as { alert: TeacherAlertItem; telegram: TelegramConfigStatus };
-}
-
-export async function saveTelegramAlertConfig(payload: {
-  bot_token?: string;
-  chat_id?: string;
-  enabled: boolean;
-}, signal?: AbortSignal): Promise<TelegramConfigStatus> {
-  const base = getApiBaseUrl().replace(/\/$/, "");
-  const url = new URL(`${base}/api/v1/alerts/telegram`);
-  const response = await fetchWithOperatorRetry(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  }, signal);
-  if (!response.ok) throw new Error("TELEGRAM_SAVE_FAILED");
-  const data = (await response.json()) as { telegram: TelegramConfigStatus };
-  return data.telegram;
-}
-
-export async function requestTeacherAccessPin(_rotate = false, deviceId: string | null = null, signal?: AbortSignal): Promise<TeacherAccessPinInfo> {
+export async function requestTeacherAccessPin(deviceId: string | null, signal?: AbortSignal, previousPairId?: string): Promise<TeacherAccessPinInfo> {
   if (!deviceId) throw new Error("Chọn thiết bị trước khi ghép giáo viên.");
   const url = new URL(`${getApiBaseUrl().replace(/\/$/, "")}/api/v1/auth/teacher/pairing`);
+  const requestedAt = Date.now();
   const response = await fetchWithOperatorRetry(url, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ device_ids: [deviceId] }) }, signal);
+    body: JSON.stringify({ device_ids: [deviceId], ...(previousPairId ? { previous_pair_id: previousPairId } : {}) }) }, signal);
   if (!response.ok) throw new Error("TEACHER_ACCESS_UNAVAILABLE");
   const data = await response.json();
-  const origin = new URL(import.meta.env.VITE_PUBLIC_ORIGIN || window.location.origin);
-  if (isLoopbackHostname(origin.hostname) && import.meta.env.VITE_LAN_HOST) origin.hostname = import.meta.env.VITE_LAN_HOST;
-  return { lanHost: origin.hostname, teacherUrl: `${origin.origin}/#teacher?pair=${data.pair_id}`,
+  if (typeof data.pair_id !== 'string' || typeof data.pin !== 'string' ||
+      !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(data.pair_id) || !/^\d{6}$/.test(data.pin) ||
+      typeof data.expires_in_seconds !== 'number' || !Number.isFinite(data.expires_in_seconds) ||
+      data.expires_in_seconds <= 0 || data.expires_in_seconds > 300) throw Error('PAIR_RESPONSE_INVALID');
+  const origin = new URL(data.public_origin || import.meta.env.VITE_PUBLIC_ORIGIN || window.location.origin);
+  if (!data.public_origin && isLoopbackHostname(origin.hostname) && import.meta.env.VITE_LAN_HOST) origin.hostname = import.meta.env.VITE_LAN_HOST;
+  return { pairId: data.pair_id, expiresAtMs: requestedAt + data.expires_in_seconds * 1000,
+    lanHost: origin.hostname, teacherUrl: `${origin.origin}/#teacher?pair=${data.pair_id}`,
     pairUrl: `${origin.origin}/#teacher?pair=${data.pair_id}&pin=${data.pin}`, pin: data.pin, expiresInSeconds: data.expires_in_seconds };
 }
 
-export async function pairTeacherPhoneSession(pin: string): Promise<void> {
+export async function getTeacherPairingStatus(pairId: string, signal?: AbortSignal): Promise<'available' | 'used' | 'expired' | 'locked' | 'replaced'> {
+  const url = new URL(`${getApiBaseUrl().replace(/\/$/, '')}/api/v1/auth/teacher/pairing/${encodeURIComponent(pairId)}`);
+  const response = await fetchWithOperatorRetry(url, { method: 'GET' }, signal);
+  if (response.status === 404) {
+    const error = await response.json();
+    if (error.detail === 'PAIR_NOT_FOUND') return 'expired';
+    throw Error('PAIR_STATUS_UNAVAILABLE');
+  }
+  if (!response.ok) throw Error('PAIR_STATUS_UNAVAILABLE');
+  const data = await response.json();
+  if (!['available', 'used', 'expired', 'locked', 'replaced'].includes(data.state)) throw Error('PAIR_STATUS_INVALID');
+  return data.state;
+}
+
+const pendingPairings = new Map<string, Promise<void>>();
+
+export function parseTeacherPairingLink(value: string): { pairId: string; pin: string | null } {
+  let url: URL;
+  try { url = new URL(value); } catch { throw Error('Dán liên kết ghép nối từ laptop này.'); }
+  const params = new URLSearchParams(url.hash.split('?')[1] || '');
+  const pairId = params.get('pair') || '';
+  if (url.origin !== window.location.origin || !url.hash.startsWith('#teacher?') || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(pairId)) {
+    throw Error('Liên kết phải thuộc laptop và địa chỉ HTTPS đang mở.');
+  }
+  const pin = params.get('pin');
+  return { pairId, pin: pin && /^\d{6}$/.test(pin) ? pin : null };
+}
+
+export async function pairTeacherPhoneSession(pin: string, pairingId?: string): Promise<void> {
   const hash = typeof window === "undefined" ? "" : window.location.hash;
-  const pair_id = new URLSearchParams(hash.slice(hash.indexOf("?") + 1)).get("pair");
+  const pair_id = pairingId || new URLSearchParams(hash.slice(hash.indexOf("?") + 1)).get("pair");
   if (!pair_id) throw new Error("Mở liên kết ghép nối mới từ laptop rồi nhập PIN.");
+  const key = `${pair_id}:${pin.trim()}`;
+  if (pendingPairings.has(key)) return pendingPairings.get(key)!;
+  const work = (async () => {
   const response = await fetch(new URL(`${getApiBaseUrl().replace(/\/$/, "")}/api/v1/auth/teacher/login`), {
     method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+    cache: 'no-store', signal: AbortSignal.timeout(10000),
     body: JSON.stringify({ pair_id, pin: pin.trim() }),
   });
   if (!response.ok) throw new Error("PIN sai, đã dùng hoặc hết hạn. Tạo liên kết mới trên laptop.");
+  })();
+  pendingPairings.set(key, work);
+  try { await work; } finally { pendingPairings.delete(key); }
 }
 
 export async function listTeacherDevices(signal?: AbortSignal): Promise<{device_id: string}[]> {
-  const response = await fetch(new URL(`${getApiBaseUrl().replace(/\/$/, "")}/api/v1/auth/teacher/me`), { credentials: "include", cache: "no-store", signal });
+  const response = await fetchWithOperatorRetry(new URL(`${getApiBaseUrl().replace(/\/$/, "")}/api/v1/auth/teacher/me`), { method: 'GET' }, signal);
   if (!response.ok) throw new Error("UNAUTHORIZED");
   const data = await response.json();
   return data.device_ids.map((device_id: string) => ({ device_id }));
+}
+
+export async function logoutTeacherPhone(): Promise<void> {
+  const response = await fetchWithOperatorRetry(new URL(`${getApiBaseUrl().replace(/\/$/, '')}/api/v1/auth/teacher/logout`), { method: 'POST' });
+  if (!response.ok) throw Error('LOGOUT_FAILED');
 }

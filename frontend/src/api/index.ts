@@ -7,7 +7,7 @@ export function getApiBaseUrl(): string {
     typeof window !== "undefined" &&
     window.location?.origin &&
     window.location.protocol.startsWith("http") &&
-    !isLoopbackHostname(window.location.hostname)
+    (!isLoopbackHostname(window.location.hostname) || window.location.protocol === 'https:')
   ) {
     return window.location.origin;
   }
@@ -19,7 +19,7 @@ export function getWsLiveUrl(): string {
     typeof window !== "undefined" &&
     window.location?.host &&
     window.location.protocol.startsWith("http") &&
-    !isLoopbackHostname(window.location.hostname)
+    (!isLoopbackHostname(window.location.hostname) || window.location.protocol === 'https:')
   ) {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     return `${proto}//${window.location.host}/api/v1/ws/live`;

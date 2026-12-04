@@ -1,331 +1,223 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useDialogFocus } from '../hooks/useDialogFocus';
-import {
-  BellRing,
-  Check,
-  Copy,
-  ExternalLink,
-  KeyRound,
-  RefreshCw,
-  Send,
-  Smartphone,
-  X,
-} from "lucide-react";
-import {
-  requestTeacherAccessPin,
-  saveTelegramAlertConfig,
-  triggerTestTeacherAlert,
-  type TeacherAccessPinInfo,
-  type TelegramConfigStatus,
-} from "../api/alerts";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Copy, RefreshCw, Smartphone, X } from "lucide-react";
+import { useDialogFocus } from "../hooks/useDialogFocus";
+import { getTeacherPairingStatus, requestTeacherAccessPin, type TeacherAccessPinInfo } from "../api/alerts";
+import { PairedPhones } from './PairedPhones';
+import { getLocalPwaSetup, type LocalPwaSetup } from '../api/localPwaSetup';
+import { PhoneSetup } from './PhoneSetup';
 
-export function TeacherPhoneModal({
-  deviceId,
-  initialTelegram,
-  onClose,
-  onChanged,
-}: {
+export function TeacherPhoneModal({ deviceId, onClose }: {
   deviceId: string | null;
-  initialTelegram: TelegramConfigStatus | null;
   onClose: () => void;
-  onChanged?: () => void;
 }) {
   const [accessInfo, setAccessInfo] = useState<TeacherAccessPinInfo | null>(null);
-  const [loadingPin, setLoadingPin] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [expired, setExpired] = useState(false);
+  const [remainingSeconds, setRemainingSeconds] = useState(300);
+  const [loadError, setLoadError] = useState(false);
+  const [copyError, setCopyError] = useState(false);
   const [copiedField, setCopiedField] = useState<"url" | "pin" | null>(null);
-  const [testingAlert, setTestingAlert] = useState(false);
-  const [savingTelegram, setSavingTelegram] = useState(false);
-  const [telegramStatus, setTelegramStatus] = useState<TelegramConfigStatus | null>(initialTelegram);
-  const [botToken, setBotToken] = useState("");
-  const [chatId, setChatId] = useState(initialTelegram?.chat_id ?? "");
-  const [telegramEnabled, setTelegramEnabled] = useState(initialTelegram?.enabled ?? true);
-  const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
-  const dialog=useRef<HTMLDivElement>(null);
-  const closeRef=useRef(onClose);closeRef.current=onClose;
-  const stableClose=useRef(()=>closeRef.current()).current;
-  useDialogFocus(dialog,stableClose,savingTelegram||testingAlert);
-  const controller=useRef(new AbortController());
-  const copyTimer=useRef<number | undefined>(undefined);
-  const pinRequest=useRef(0);
-
-  const loadPin = async (rotate = false) => {
-    const signal=controller.current.signal;
-    const ticket=++pinRequest.current;
-    setLoadingPin(true);
-    try {
-      const info = await requestTeacherAccessPin(rotate, deviceId, signal);
-      if (signal.aborted || ticket!==pinRequest.current) return;
-      setAccessInfo(info);
-    } catch {
-      if (signal.aborted || ticket!==pinRequest.current) return;
-      setAccessInfo(null);
-    } finally {
-      if (!signal.aborted && ticket===pinRequest.current) setLoadingPin(false);
-    }
-  };
+  const [qrImage, setQrImage] = useState('');
+  const [view, setView] = useState<'pair' | 'sessions'>('pair');
+  const [setup, setSetup] = useState<LocalPwaSetup | { state: 'checking' | 'error' }>({ state: 'checking' });
+  const [setupCheck, setSetupCheck] = useState(0);
+  const [restartRequired, setRestartRequired] = useState(false);
+  const dialog = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose); closeRef.current = onClose;
+  const stableClose = useRef(() => closeRef.current()).current;
+  useDialogFocus(dialog, stableClose);
+  const controller = useRef(new AbortController());
+  const copyTimer = useRef<number | undefined>(undefined);
+  const pinRequest = useRef(0);
+  const pinFlight = useRef(false);
+  const accessRef = useRef<TeacherAccessPinInfo | null>(null);
 
   useEffect(() => {
-    controller.current=new AbortController();
-    setAccessInfo(null); setFeedback(null); setCopiedField(null);
-    setTestingAlert(false); setSavingTelegram(false);
-    void loadPin(false);
-    const current=controller.current;
+    const current = new AbortController();
+    setSetup({ state: 'checking' });
+    void getLocalPwaSetup(current.signal).then(result => {
+      if (!current.signal.aborted) setSetup(result);
+    }).catch(() => { if (!current.signal.aborted) setSetup({ state: 'error' }); });
+    return () => current.abort();
+  }, [setupCheck]);
+
+  const loadPin = useCallback(async () => {
+    const signal = controller.current.signal;
+    if (setup.state !== 'ready' || signal.aborted || pinFlight.current) return;
+    const ticket = ++pinRequest.current;
+    pinFlight.current = true;
+    window.clearTimeout(copyTimer.current);
+    setLoading(true); setAccessInfo(null); setLoadError(false); setRestartRequired(false); setCopyError(false); setCopiedField(null);
+    try {
+      const info = await requestTeacherAccessPin(deviceId, signal, accessRef.current?.pairId);
+      if (signal.aborted || ticket !== pinRequest.current) return;
+      if (new URL(info.teacherUrl).origin !== setup.origin) {
+        setAccessInfo(null); setLoadError(true); setRestartRequired(true); return;
+      }
+      accessRef.current = info;
+      setAccessInfo(info);
+      const seconds = Math.max(0, Math.ceil((info.expiresAtMs - Date.now()) / 1000));
+      setRemainingSeconds(seconds); setExpired(seconds === 0);
+    } catch {
+      if (signal.aborted || ticket !== pinRequest.current) return;
+      setAccessInfo(null); setLoadError(true);
+    } finally {
+      if (!signal.aborted && ticket === pinRequest.current) { pinFlight.current = false; setLoading(false); }
+    }
+  }, [deviceId, setup]);
+
+  useEffect(() => {
+    controller.current = new AbortController();
+    pinFlight.current = false; accessRef.current = null;
+    setAccessInfo(null); setExpired(false); setCopyError(false); setCopiedField(null); setView('pair');
+    if (deviceId && setup.state === 'ready') void loadPin();
+    else { setLoading(false); setLoadError(false); }
+    const current = controller.current;
     return () => { current.abort(); window.clearTimeout(copyTimer.current); };
-  }, [deviceId]);
+  }, [deviceId, setup, loadPin]);
+
+  useEffect(() => {
+    if (!accessInfo || view !== 'pair' || setup.state !== 'ready') return;
+    const current = new AbortController();
+    const ticket = pinRequest.current;
+    let timer: number | undefined, checking = false, nextCheck = Date.now() + 3000;
+    const check = async () => {
+      checking = true;
+      try {
+        const state = await getTeacherPairingStatus(accessInfo.pairId, current.signal);
+        if (!current.signal.aborted && ticket === pinRequest.current && state !== 'available') {
+          setExpired(true); void loadPin();
+        }
+      } catch { /* Keep a valid code; an expired code gets one refresh attempt via tick. */ }
+      finally { checking = false; }
+    };
+    const tick = () => {
+      window.clearTimeout(timer);
+      if (current.signal.aborted || document.hidden) return;
+      const seconds = Math.max(0, Math.ceil((accessInfo.expiresAtMs - Date.now()) / 1000));
+      setRemainingSeconds(seconds); setExpired(seconds === 0);
+      if (seconds === 0) { setCopiedField(null); void loadPin(); return; }
+      if (!checking && !pinFlight.current && Date.now() >= nextCheck) {
+        nextCheck = Date.now() + 3000; void check();
+      }
+      timer = window.setTimeout(tick, 1000);
+    };
+    tick();
+    document.addEventListener('visibilitychange', tick);
+    return () => { current.abort(); window.clearTimeout(timer); document.removeEventListener('visibilitychange', tick); };
+  }, [accessInfo, view, setup.state, loadPin]);
+
+  useEffect(() => {
+    let active = true;
+    setQrImage('');
+    if (accessInfo && !expired) void import('qrcode').then(async module => {
+      const svg = await module.toString(accessInfo.pairUrl, { type: 'svg', errorCorrectionLevel: 'M', margin: 4, width: 192 });
+      if (active) setQrImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [accessInfo, expired]);
 
   const copyText = async (value: string, field: "url" | "pin") => {
-    const signal=controller.current.signal;
+    if (loading || expired || !accessInfo || Date.now() >= accessInfo.expiresAtMs) return;
+    const signal = controller.current.signal;
+    const ticket = pinRequest.current;
+    setCopyError(false);
     try {
       await navigator.clipboard.writeText(value);
-      if (signal.aborted) return;
+      if (signal.aborted || ticket !== pinRequest.current) return;
       setCopiedField(field);
       window.clearTimeout(copyTimer.current);
-      copyTimer.current=window.setTimeout(() => setCopiedField(prev => (prev === field ? null : prev)), 2200);
+      copyTimer.current = window.setTimeout(() => setCopiedField(null), 2200);
     } catch {
-      if (signal.aborted) return;
-      setFeedback({ text: "Không thể tự sao chép; vui lòng chép thủ công địa chỉ bên trên.", error: true });
+      if (!signal.aborted && ticket === pinRequest.current) setCopyError(true);
     }
   };
 
-  const handleSendTest = async () => {
-    if (!deviceId) return;
-    const signal=controller.current.signal;
-    setTestingAlert(true);
-    setFeedback(null);
-    try {
-      const res = await triggerTestTeacherAlert(deviceId, signal);
-      if (signal.aborted) return;
-      setTelegramStatus(res.telegram);
-      onChanged?.();
-      setFeedback({
-        text: res.alert.telegram_sent
-          ? "Đã phát cảnh báo thử nghiệm tới trang Điện thoại GV và Telegram!"
-          : "Đã phát cảnh báo thử nghiệm tới trang Điện thoại GV (#teacher)!",
-        error: false,
-      });
-    } catch {
-      if (signal.aborted) return;
-      setFeedback({ text: "Chưa gửi được cảnh báo thử nghiệm. Kiểm tra kết nối Backend.", error: true });
-    } finally {
-      if (!signal.aborted) setTestingAlert(false);
-    }
-  };
+  const formattedPin = accessInfo ? `${accessInfo.pin.slice(0, 3)} ${accessInfo.pin.slice(3)}` : "—";
 
-  const handleSaveTelegram = async (event: FormEvent) => {
-    event.preventDefault();
-    const signal=controller.current.signal;
-    setSavingTelegram(true);
-    setFeedback(null);
-    try {
-      const updated = await saveTelegramAlertConfig({
-        bot_token: botToken.trim() || undefined,
-        chat_id: chatId.trim(),
-        enabled: telegramEnabled,
-      }, signal);
-      if (signal.aborted) return;
-      setTelegramStatus(updated);
-      setBotToken("");
-      onChanged?.();
-      setFeedback({
-        text: updated.enabled
-          ? "Đã lưu cấu hình Telegram Bot cho thông báo màn hình khóa."
-          : "Đã cập nhật trạng thái thông báo Telegram.",
-        error: false,
-      });
-    } catch {
-      if (signal.aborted) return;
-      setFeedback({ text: "Không lưu được cấu hình Telegram. Vui lòng thử lại.", error: true });
-    } finally {
-      if (!signal.aborted) setSavingTelegram(false);
-    }
-  };
-
-  const formattedPin = accessInfo?.pin
-    ? `${accessInfo.pin.slice(0, 3)} ${accessInfo.pin.slice(3)}`
-    : "— — —";
-
-  return (
-    <div
-      className="teacher-modal-backdrop"
-      role="presentation"
-      onClick={event => {
-        if (event.target === event.currentTarget && !savingTelegram && !testingAlert) onClose();
-      }}
-    >
-      <div
-        className="teacher-modal-dialog"
-        ref={dialog} tabIndex={-1} role="dialog"
-        aria-modal="true"
-        aria-labelledby="teacher-modal-title"
-      >
-        <div className="teacher-modal-header">
-          <div className="teacher-modal-title-group">
-            <Smartphone size={20} aria-hidden="true" />
-            <div>
-              <h2 id="teacher-modal-title">Kết nối Điện thoại Giáo viên</h2>
-              <p>Chỉ báo chuông điện thoại khi căng thẳng mức CAO (&gt;= 90%) giữ liên tục đủ 10 giây</p>
-            </div>
+  return <div className="teacher-modal-backdrop" role="presentation"
+    onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="teacher-modal-dialog" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true"
+      aria-labelledby="teacher-modal-title" aria-describedby="teacher-pair-description">
+      <div className="teacher-modal-header">
+        <div className="teacher-modal-title-group">
+          <Smartphone size={20} aria-hidden="true" />
+          <div>
+            <h2 id="teacher-modal-title">Điện thoại</h2>
+            <p id="teacher-pair-description" data-ready={setup.state === 'ready'}>
+              {setup.state === 'ready' ? 'Đã thiết lập HTTPS/PWA trên laptop này.'
+                : setup.state === 'checking' ? 'Đang kiểm tra thiết lập HTTPS/PWA…'
+                : setup.state === 'missing' ? 'Laptop chưa thiết lập HTTPS/PWA.'
+                : setup.state === 'incomplete' ? 'Thiết lập HTTPS/PWA cần được kiểm tra lại.' : 'Chưa kiểm tra được thiết lập HTTPS/PWA.'}
+            </p>
           </div>
-          <button
-            type="button"
-            className="teacher-modal-close"
-            aria-label="Đóng hộp thoại"
-            disabled={savingTelegram || testingAlert}
-            onClick={onClose}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
         </div>
+        <button type="button" className="teacher-modal-close" aria-label="Đóng hộp thoại" onClick={onClose}>
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
 
-        <div className="teacher-modal-body">
-          <section className="teacher-modal-section" aria-labelledby="lan-pair-heading">
-            <div className="teacher-section-head">
-              <h3 id="lan-pair-heading">1. Mở trang trực cảnh báo trên điện thoại (Wi-Fi LAN)</h3>
-              <a
-                className="teacher-preview-link"
-                href="/#teacher"
-                target="_blank"
-                rel="noreferrer"
-              >
-                <ExternalLink size={14} aria-hidden="true" />
-                <span>Mở xem thử</span>
-              </a>
-            </div>
-
-            {loadingPin ? (
-              <p className="teacher-muted-note">Đang khởi tạo mã ghép nối nội bộ...</p>
-            ) : accessInfo ? (
-              <div className="teacher-pair-box">
-                <div className="teacher-pair-url-row">
-                  <div className="teacher-pair-url-text">
-                    <span>Địa chỉ trên điện thoại (cùng Wi-Fi / Hotspot với Laptop):</span>
-                    <code>{accessInfo.teacherUrl}</code>
-                  </div>
-                  <button
-                    type="button"
-                    className="teacher-inline-btn"
-                    onClick={() => void copyText(accessInfo.pairUrl, "url")}
-                  >
-                    {copiedField === "url" ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-                    <span>{copiedField === "url" ? "Đã chép link" : "Chép link kèm PIN"}</span>
-                  </button>
-                </div>
-
-                <div className="teacher-pin-strip">
-                  <div className="teacher-pin-badge">
-                    <KeyRound size={16} aria-hidden="true" />
-                    <span>Mã PIN ghép nối:</span>
-                    <strong>{formattedPin}</strong>
-                  </div>
-                  <div className="teacher-pin-actions">
-                    <button
-                      type="button"
-                      className="teacher-inline-btn"
-                      onClick={() => void copyText(accessInfo.pin, "pin")}
-                    >
-                      {copiedField === "pin" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                      <span>{copiedField === "pin" ? "Đã chép" : "Chép PIN"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="teacher-inline-btn"
-                      onClick={() => void loadPin(true)}
-                      disabled={loadingPin}
-                      title="Tạo mã PIN 6 số mới"
-                    >
-                      <RefreshCw size={14} aria-hidden="true" />
-                      <span>Đổi mã</span>
-                    </button>
-                  </div>
-                </div>
+      <div className="teacher-modal-body" aria-busy={setup.state === 'checking' || (setup.state === 'ready' && loading)}>
+        {setup.state === 'checking' ? <p className="teacher-muted-note" role="status">Vui lòng đợi…</p>
+          : setup.state === 'error' ? <div className="teacher-pair-error">
+            <p role="alert">Mở Dashboard tại localhost:5173 bằng npm run dev rồi thử lại.</p>
+            <button className="teacher-inline-btn" onClick={() => setSetupCheck(value => value + 1)}>Thử lại</button>
+          </div>
+          : setup.state !== 'ready' ? <PhoneSetup onCheck={() => setSetupCheck(value => value + 1)} /> : <>
+        {deviceId && <div className="phone-view-switch" role="group" aria-label="Quản lý điện thoại">
+          <button type="button" aria-pressed={view === 'pair'} onClick={() => setView('pair')}>Ghép nối</button>
+          <button type="button" aria-pressed={view === 'sessions'} onClick={() => setView('sessions')}>Đã ghép</button>
+        </div>}
+        {view === 'sessions' ? <PairedPhones key={deviceId} deviceId={deviceId} onPair={() => setView('pair')} />
+          : !deviceId ? <p className="teacher-muted-note">Chọn thiết bị trên Dashboard trước khi kết nối điện thoại.</p>
+          : loading ? <p className="teacher-muted-note" role="status">Đang tạo liên kết…</p>
+          : loadError ? <div className="teacher-pair-error">
+            <p role="alert">{restartRequired ? 'Chạy lại npm run dev để áp dụng HTTPS/PWA rồi thử lại.' : 'Chưa tạo được liên kết. Kiểm tra backend rồi thử lại.'}</p>
+            <button type="button" className="teacher-inline-btn" onClick={() => void loadPin()}>Thử lại</button>
+          </div>
+          : accessInfo && <>
+            <div className="teacher-pair-box">
+              {qrImage && <img className="teacher-pair-qr" src={qrImage} width={192} height={192}
+                alt="Quét mã để kết nối điện thoại" />}
+              <div className="teacher-pair-link">
+              <div className="teacher-section-head">
+                <span>Liên kết trên điện thoại</span>
               </div>
-            ) : (
-              <p className="teacher-muted-note">
-                Mở trang <code>/#teacher</code> trên trình duyệt để xem giao diện điện thoại giáo viên.
-              </p>
-            )}
-
-            <div className="teacher-test-bar">
-              <div>
-                <strong>Kiểm tra chuông &amp; rung trước khi thuyết trình</strong>
-                <p>Gửi ngay 1 cảnh báo thử nghiệm tới điện thoại giáo viên đang mở.</p>
-              </div>
-              <button
-                type="button"
-                className="teacher-test-btn"
-                disabled={testingAlert || !deviceId}
-                onClick={() => void handleSendTest()}
-              >
-                <BellRing size={16} aria-hidden="true" />
-                <span>{testingAlert ? "Đang gửi..." : "Gửi cảnh báo thử"}</span>
+              <code className="teacher-pair-url">{accessInfo.teacherUrl}</code>
+              <button type="button" className="teacher-pair-copy" disabled={expired}
+                onClick={() => void copyText(accessInfo.pairUrl, "url")}>
+                {copiedField === "url" ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+                {copiedField === "url" ? "Đã sao chép liên kết" : "Sao chép liên kết"}
               </button>
-            </div>
-          </section>
-
-          <section className="teacher-modal-section" aria-labelledby="telegram-heading">
-            <div className="teacher-section-head">
-              <h3 id="telegram-heading">2. Đẩy thông báo màn hình khóa qua Telegram Bot (Tùy chọn)</h3>
-              <span
-                className="teacher-tg-badge"
-                data-active={Boolean(telegramStatus?.enabled)}
-              >
-                {telegramStatus?.enabled ? "Đã bật" : "Chưa cấu hình"}
-              </span>
-            </div>
-            <form className="teacher-tg-form" onSubmit={event => void handleSaveTelegram(event)}>
-              <div className="teacher-tg-grid">
-                <div className="teacher-field">
-                  <label htmlFor="tg-bot-token">
-                    Bot Token {telegramStatus?.masked_token ? `(đã lưu: ${telegramStatus.masked_token})` : ""}
-                  </label>
-                  <input
-                    id="tg-bot-token"
-                    type="password"
-                    autoComplete="off"
-                    placeholder={telegramStatus?.configured ? "Để trống nếu giữ nguyên token cũ" : "123456789:AAH..."}
-                    value={botToken}
-                    onChange={event => setBotToken(event.target.value)}
-                  />
-                </div>
-                <div className="teacher-field">
-                  <label htmlFor="tg-chat-id">Chat ID giáo viên</label>
-                  <input
-                    id="tg-chat-id"
-                    type="text"
-                    placeholder="Ví dụ: 987654321"
-                    value={chatId}
-                    onChange={event => setChatId(event.target.value)}
-                  />
-                </div>
               </div>
-              <div className="teacher-tg-footer">
-                <label className="teacher-checkbox">
-                  <input
-                    type="checkbox"
-                    checked={telegramEnabled}
-                    onChange={event => setTelegramEnabled(event.target.checked)}
-                  />
-                  <span>Tự động gửi Telegram khi mức CAO duy trì đủ 10 giây</span>
-                </label>
-                <button type="submit" className="teacher-save-btn" disabled={savingTelegram}>
-                  <Send size={15} aria-hidden="true" />
-                  <span>{savingTelegram ? "Đang lưu..." : "Lưu Telegram"}</span>
+            </div>
+
+            <div className="teacher-pin-strip">
+              <div className="teacher-pin-badge">
+                <span>PIN ghép nối</span>
+                <strong data-expired={expired}>{formattedPin}</strong>
+              </div>
+              <div className="teacher-pin-actions">
+                <button type="button" className="teacher-inline-btn" disabled={expired}
+                  onClick={() => void copyText(accessInfo.pin, "pin")}>
+                  {copiedField === "pin" ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+                  {copiedField === "pin" ? "Đã sao chép" : "Chép PIN"}
+                </button>
+                <button type="button" className="teacher-inline-btn" onClick={() => void loadPin()}>
+                  <RefreshCw size={15} aria-hidden="true" />Đổi mã
                 </button>
               </div>
-            </form>
-          </section>
-
-          {feedback && (
-            <p
-              className="teacher-modal-feedback"
-              data-error={feedback.error}
-              role={feedback.error ? "alert" : "status"}
-            >
-              {feedback.text}
-            </p>
-          )}
-        </div>
+            </div>
+            <p className="teacher-muted-note">{expired ? 'Mã đã hết hạn. Đang tạo mã mới…' : <>
+              Mã dùng một lần · Còn <span className="teacher-pin-countdown" role="timer" aria-live="off">
+                {`${String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:${String(remainingSeconds % 60).padStart(2, '0')}`}
+              </span>.
+            </>}</p>
+            {copiedField && <span className="sr-only" role="status">{copiedField === "url" ? "Đã sao chép liên kết kèm PIN." : "Đã sao chép PIN."}</span>}
+            {copyError && <p className="teacher-copy-error" role="alert">Chưa sao chép được. Bạn có thể chép liên kết và PIN ở trên.</p>}
+          </>}
+        </>}
       </div>
     </div>
-  );
+  </div>;
 }

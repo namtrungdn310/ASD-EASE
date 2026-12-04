@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { JSDOM } from "jsdom";
@@ -34,6 +35,79 @@ before(async () => {
 after(async () => { await server?.close(); });
 afterEach(async () => { await current?.dispose(); current = undefined; });
 
+function modernPayload(measurement='8',at=90000,warming=false){
+  const p=JSON.parse(readFileSync(new URL('../../docs/contracts/lifecycle_v3_selected_example.json',import.meta.url),'utf8'))[0];
+  p.device_id='device-a';p.data_origin='DEVICE';p.timestamp_ms=at;
+  const life=p.inference.lifecycle;
+  life.measurement_id=measurement;life.observed_at_boot_ms=at;
+  if(warming){
+    life.measurement_state='WARMING';life.window_seconds=1;life.next_inference_ms=59000;
+    life.window_start_boot_ms=0;life.window_end_boot_ms=0;life.reset_reason='OPERATOR';life.model_class=null;life.probability_ppm=null;
+    p.prediction={state:'CALIBRATING',probability:null};p.inference.evaluated_at_boot_ms=0;
+    p.inference.raw_probability=null;
+    p.inference.explanation=null; // No inference exists during warmup.
+  }
+  return p;
+}
+
+test('manual reconnect clears the previous run and accepts only the ESP acknowledged measurement',async()=>{
+  let expected='9';
+  const h=await mount({resetHandler:async()=>({ok:true,status:200,json:async()=>({command_id:'cmd',status:'APPLIED',measurement_id:expected})})});
+  let socket=h.sockets.at(-1);
+  await h.mutate(()=>{socket.open();socket.sendPayload(modernPayload());});
+  assert.equal(h.view().telemetry,null,'old READY frame is not accepted as initialization');
+  assert.equal(h.resetRequests.filter(r=>r.options?.method==='POST').length,1);
+  const firstRequest=JSON.parse(h.resetRequests[0].options.body);
+  assert.equal(firstRequest.restart_capture,true);
+  await h.mutate(()=>socket.sendPayload(modernPayload('8',91000)));
+  assert.equal(h.view().telemetry,null);
+  await h.mutate(()=>socket.sendPayload(modernPayload('9',92000,true)));
+  assert.equal(h.view().connectionStatus,'live');
+  assert.equal(h.view().telemetry.inference.lifecycle.window_seconds,1);
+  assert.equal(h.view().telemetry.prediction.probability,null);
+  // Transport reconnection alone preserves the acknowledged measurement.
+  await h.mutate(()=>socket.close());await h.advance(1500);
+  socket=h.sockets.at(-1);
+  await h.mutate(()=>{socket.open();socket.sendPayload(modernPayload('9',93000,true));});
+  assert.equal(h.resetRequests.filter(r=>r.options?.method==='POST').length,1);
+  await h.mutate(()=>h.view().disconnectDevice());
+  assert.equal(h.view().telemetry,null);assert.deepEqual(h.view().points,[]);
+  expected='10';await h.mutate(()=>h.view().connectDevice());
+  socket=h.sockets.at(-1);
+  await h.mutate(()=>{socket.open();socket.sendPayload(modernPayload('9',94000,true));});
+  assert.equal(h.view().telemetry,null);
+  const requests=h.resetRequests.filter(r=>r.options?.method==='POST');
+  assert.equal(requests.length,2);
+  assert.notEqual(JSON.parse(requests[1].options.body).monitoring_id,firstRequest.monitoring_id);
+  await h.mutate(()=>socket.sendPayload(modernPayload('10',95000,true)));
+  assert.equal(h.view().telemetry.inference.lifecycle.measurement_id,'10');
+  assert.equal(h.view().points.length,1);
+});
+
+test('failed reset never reports old telemetry live and a new connection can retry',async()=>{
+  let fail=true;
+  const h=await mount({resetHandler:async()=>fail?{ok:false,status:503,json:async()=>({detail:'MQTT_UNAVAILABLE'})}:
+    {ok:true,status:200,json:async()=>({command_id:'cmd',status:'APPLIED',measurement_id:'9'})}});
+  await h.mutate(()=>{h.sockets[0].open();h.sockets[0].sendPayload(modernPayload());});
+  assert.equal(h.view().telemetry,null);assert.equal(h.view().connectionTimedOut,true);
+  assert.match(h.view().connectionError,/khởi tạo/);
+  fail=false;await h.mutate(()=>h.view().connectDevice());
+  const socket=h.sockets.at(-1);
+  await h.mutate(()=>{socket.open();socket.sendPayload(modernPayload());});
+  await h.mutate(()=>socket.sendPayload(modernPayload('9',92000,true)));
+  assert.equal(h.view().connectionStatus,'live');assert.equal(h.view().connectionError,'');
+});
+
+test('late reset response after manual disconnect cannot restore a retired connection',async()=>{
+  let release;
+  const h=await mount({resetHandler:()=>new Promise(resolve=>{release=resolve;})});
+  await h.mutate(()=>{h.sockets[0].open();h.sockets[0].sendPayload(modernPayload());});
+  await h.mutate(()=>h.view().disconnectDevice());
+  assert.equal(h.resetRequests[0].options.signal.aborted,true);
+  await h.mutate(()=>release({ok:true,status:200,json:async()=>({command_id:'cmd',status:'APPLIED',measurement_id:'9'})}));
+  assert.equal(h.view().monitoring,false);assert.equal(h.view().telemetry,null);
+});
+
 test("manual connection receives engineering-v2 HR through the real hook", async () => {
   const h = await mount({ connect: false, devices: [{ device_id: "device-a", last_seen_at: null }] });
   assert.equal(h.sockets.length, 0);
@@ -57,7 +131,7 @@ test("manual connection receives engineering-v2 HR through the real hook", async
 });
 
 async function mount({ strict = false, dashboard = false, failures = 0, timeout = 5000, localSession = false,
-  connect = true, devices = [{ device_id: "device-a", last_seen_at: null }, { device_id: "device-b", last_seen_at: null }], savedPreference = null, storageBlocked = false } = {}) {
+  connect = true, devices = [{ device_id: "device-a", last_seen_at: null }, { device_id: "device-b", last_seen_at: null }], savedPreference = null, storageBlocked = false, resetHandler = null } = {}) {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: "http://localhost:5173" });
   const preferenceKey = 'asd-ease:device:http://localhost:8000';
   if (savedPreference) dom.window.localStorage.setItem(preferenceKey, JSON.stringify({ source: 'DEVICE', ...savedPreference }));
@@ -72,6 +146,7 @@ async function mount({ strict = false, dashboard = false, failures = 0, timeout 
   const sockets = [];
   const authRequests = [];
   const sessionRequests = [];
+  const resetRequests = [];
   let sessionRows = [];
   const addTimer = (callback, delay, repeat) => {
     const id = ++timerId;
@@ -113,6 +188,10 @@ async function mount({ strict = false, dashboard = false, failures = 0, timeout 
     navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement,
     WebSocket: FakeWebSocket, ResizeObserver: NoLayoutResizeObserver,
     fetch: async (url, options) => {
+      if (String(url).includes('/ai-reset')) {
+        resetRequests.push({url,options});
+        return resetHandler ? resetHandler(url,options) : {ok:true,status:200,json:async()=>({command_id:'reset-test',status:'APPLIED',measurement_id:'2'})};
+      }
       if (String(url).endsWith('/api/v1/devices')) {
         return { ok: true, status: 200, json: async () => structuredClone(devices.map(row => ({ data_origin: 'DEVICE', ...row }))) };
       }
@@ -149,7 +228,7 @@ async function mount({ strict = false, dashboard = false, failures = 0, timeout 
     if (mounted) { await act(async () => { root.unmount(); }); mounted = false; }
   };
   current = {
-    sockets, timers, container, mutate, unmount, authRequests, sessionRequests,
+    sockets, timers, container, mutate, unmount, authRequests, sessionRequests, resetRequests,
     savedPreference: () => JSON.parse(dom.window.localStorage.getItem(preferenceKey)),
     setSessionRows: rows => { sessionRows = rows; },
     view: () => latest,
@@ -207,6 +286,11 @@ test("real hook starts disconnected, waits on open, then becomes live", async ()
 
 test("one offline device appears in the header before telemetry and is never marked connected by the catalog", async () => {
   const h = await mount({ connect: false, dashboard: true, strict: true, devices: [{ device_id: 'ESP32-001', last_seen_at: null }] });
+  const sound = h.container.querySelector('header .dashboard-sound-button');
+  assert.ok(sound);
+  assert.equal(sound.textContent, 'Không hỗ trợ chuông'); // jsdom has no AudioContext.
+  assert.equal(sound.disabled, true);
+  assert.equal(sound.getAttribute('aria-pressed'), 'false');
   const select = h.container.querySelector('header .header-device select');
   assert.ok(select);
   assert.equal(select.value, 'ESP32-001');
@@ -494,7 +578,7 @@ test("Dashboard 1.1 shows four sensor groups, magnitudes and signed axes from th
   assert.equal(h.container.querySelector("details"), null);
   assert.ok([...h.container.querySelectorAll('.metric-quality')].every(node => node.getAttribute('aria-label').includes('Chưa đánh giá')));
   const prediction = h.container.querySelector(".prediction-panel");
-  assert.ok(prediction.textContent.includes("Chưa có mô hình"));
+  assert.ok(prediction.textContent.includes("Chờ đo"));
   assert.equal(prediction.querySelector(".prediction-probability").textContent, "—");
   await h.mutate(() => socket.sendPayload(payload({ timestamp_ms: 2000, data_origin: "DEVICE",
     model_version: "edge-model-v1", prediction: { probability: 0.83, state: "ATTENTION" },
@@ -505,7 +589,7 @@ test("Dashboard 1.1 shows four sensor groups, magnitudes and signed axes from th
   await h.advance(5000);
   assert.equal(prediction.querySelector(".prediction-probability").textContent, "—");
   assert.ok(!prediction.textContent.includes("Căng thẳng"));
-  assert.ok(prediction.textContent.includes("Tạm ngưng"));
+  assert.ok(prediction.textContent.includes("Chờ đo"));
   assert.ok(h.container.querySelector('.connection-badge').textContent.includes("Dữ liệu cũ"));
   assert.equal(prediction.querySelector('.prediction-details-button'), null);
 });

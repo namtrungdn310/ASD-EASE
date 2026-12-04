@@ -1,44 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { BellRing, BrainCircuit, CheckCircle2, RotateCcw, ShieldAlert } from "lucide-react";
+import { BrainCircuit, RotateCcw } from "lucide-react";
 import type { TeacherAlertItem, DeviceAlertTrackerSnapshot } from "../api/alerts";
 import type { ChartPoint, EngineeringState, Telemetry } from "../types/telemetry";
-import { formatChartTime } from "../utils/chartFormat";
-import { computeLiveStressEvaluation, MODERATE_ENTER_THRESHOLD } from "../utils/stressTier";
+import { computeLiveStressEvaluation } from "../utils/stressTier";
+import { advancePredictionDuration, predictionDurationSeconds } from '../utils/predictionDuration';
+import type { PredictionDurationAnchor } from '../utils/predictionDuration';
 import { StateCard } from "./StateCard";
 import { PanelTitle } from "./PanelTitle";
-
-function pointPredictionState(point: ChartPoint): EngineeringState | undefined {
-  if (point.predictionState) return point.predictionState;
-  if (point.probability != null) return point.probability >= MODERATE_ENTER_THRESHOLD ? "ATTENTION" : "NORMAL";
-  return undefined;
-}
-
-function activePredictionPeriod(telemetry: Telemetry | null, points: ChartPoint[] | undefined, live: boolean, activeModel: boolean, effectiveState?: EngineeringState): string | null {
-  const state = effectiveState ?? telemetry?.prediction.state;
-  const life=telemetry?.inference?.lifecycle;
-  if(live && activeModel && telemetry && life?.version===3 && (state==='NORMAL'||state==='ATTENTION')){
-    const start=telemetry.timestamp_ms-(life.observed_at_boot_ms-life.window_start_boot_ms);
-    const end=telemetry.timestamp_ms-(life.observed_at_boot_ms-life.window_end_boot_ms);
-    return start>=0 && end>start?`${formatChartTime(start/1000)} – ${formatChartTime(end/1000)}`:null;
-  }
-  if (!live || !activeModel || (state !== "NORMAL" && state !== "ATTENTION") || !points || points.length < 2) {
-    return null;
-  }
-  let startIdx = points.length - 1;
-  while (startIdx > 0 && (points[startIdx].hrNoContact || (points[startIdx].calibValidSeconds === undefined && points[startIdx].predictionState !== state))) {
-    startIdx--;
-  }
-  if (pointPredictionState(points[startIdx]) !== state) return null;
-  while (startIdx > 0 && pointPredictionState(points[startIdx - 1]) === state) {
-    startIdx--;
-  }
-  const startTime = points[startIdx].time;
-  const endTime = points[points.length - 1].time;
-  if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime <= startTime) {
-    return null;
-  }
-  return `${formatChartTime(startTime)} – ${formatChartTime(endTime)}`;
-}
+import { currentTeacherAlert } from "../utils/currentTeacherAlert";
+import { TeacherAlertNotice } from './TeacherAlertNotice';
+import { PredictionStatus } from './PredictionStatus';
 
 function formatModelName(modelVersion: string): string {
   if (modelVersion === "wesad_lr_v1_folded" || modelVersion === "wesad_logistic_regression_v1") {
@@ -47,7 +18,7 @@ function formatModelName(modelVersion: string): string {
   return modelVersion;
 }
 
-export type CountdownAnchor={key:string;deadline:number};
+export type CountdownAnchor={key:string;deadline:number;deviceDeadline?:number};
 export function anchorCountdown(previous:CountdownAnchor|null,telemetry:Telemetry|null,receivedAt:number|null|undefined):CountdownAnchor|null{
   const life=telemetry?.inference?.lifecycle;
   if(life?.version!==3 || receivedAt==null)return null;
@@ -56,7 +27,12 @@ export function anchorCountdown(previous:CountdownAnchor|null,telemetry:Telemetr
   const key=[telemetry!.device_id,telemetry!.session_id,life.measurement_id,life.measurement_state,
     life.measurement_state==='READY'?telemetry!.inference!.sequence:0].join(':');
   const candidate=receivedAt+remaining;
-  return {key,deadline:previous?.key===key?Math.min(previous.deadline,candidate):candidate};
+  const deviceDeadline=life.measurement_state==='GRACE'?life.observed_at_boot_ms+remaining:undefined;
+  // A short recovery may happen between two 1Hz packets, so both arrive as
+  // GRACE. A later device deadline identifies a new grace episode; network
+  // arrival jitter alone must never extend the previous countdown.
+  const newGrace=deviceDeadline!=null && previous?.deviceDeadline!=null && deviceDeadline>previous.deviceDeadline+250;
+  return {key,deviceDeadline,deadline:previous?.key===key&&!newGrace?Math.min(previous.deadline,candidate):candidate};
 }
 
 export function computeCountdown(
@@ -231,7 +207,8 @@ export function PredictionPanel({
   telemetry,
   points,
   live,
-  activeTeacherAlert,
+  activeTeacherAlert: providedTeacherAlert,
+  pendingConfirmationAlert,
   alertTracker,
   receivedAtMs,
   onAcknowledgeAlert,
@@ -242,6 +219,7 @@ export function PredictionPanel({
   points?: ChartPoint[];
   live: boolean;
   activeTeacherAlert?: TeacherAlertItem | null;
+  pendingConfirmationAlert?: TeacherAlertItem | null;
   alertTracker?: DeviceAlertTrackerSnapshot | null;
   receivedAtMs?: number|null;
   onAcknowledgeAlert?: (alertId: string) => Promise<void> | void;
@@ -255,6 +233,7 @@ export function PredictionPanel({
   const currentDevice=useRef(deviceId);currentDevice.current=deviceId;
   const [elapsedMs,setElapsedMs]=useState(0);
   const timerAnchor=useRef<CountdownAnchor|null>(null);
+  const durationAnchor = useRef<PredictionDurationAnchor | null>(null);
   useEffect(()=>{
     if(!live || receivedAtMs==null){setElapsedMs(0);return;}
     const refresh=()=>setElapsedMs(Math.max(0,performance.now()-receivedAtMs));
@@ -275,16 +254,18 @@ export function PredictionPanel({
   const synthetic = telemetry?.data_origin === "SYNTHETIC";
   const hasModel = telemetry != null && telemetry.model_version !== "none";
   const lifecycle=telemetry?.inference?.lifecycle;
+  // A previous support request can remain actionable without becoming the
+  // live prediction or restarting audio in a freshly initialized measurement.
+  const activeTeacherAlert = currentTeacherAlert(providedTeacherAlert, telemetry, live);
+  const confirmationAlert = pendingConfirmationAlert ?? activeTeacherAlert;
   timerAnchor.current=live?anchorCountdown(timerAnchor.current,telemetry,receivedAtMs):null;
   const remaining=lifecycle?.version===3&&lifecycle.measurement_state==='GRACE'?lifecycle.grace_remaining_ms:lifecycle?.next_inference_ms??0;
   const timerCorrection=timerAnchor.current&&receivedAtMs!=null?Math.max(0,receivedAtMs+remaining-timerAnchor.current.deadline):0;
   const countdownElapsed=elapsedMs+timerCorrection;
-  const waitingForWear=lifecycle && lifecycle.version!==1 && telemetry?.prediction.state==='UNCERTAIN' && lifecycle.window_seconds===0;
-  const inGrace=lifecycle && lifecycle.version!==1 && lifecycle.grace_remaining_ms>countdownElapsed;
-  const status = !telemetry ? "Chờ dữ liệu" : !synthetic && !hasModel ? "Chưa có mô hình" : !live ? "Tạm ngưng" : synthetic ? "Giả lập" : inGrace ? "Tạm mất tín hiệu" : waitingForWear ? "Chờ đo" : lifecycle?.version===3&&['WAITING_HR','GRACE'].includes(lifecycle.measurement_state)?'Chờ tín hiệu':lifecycle?.version===3&&lifecycle.measurement_state==='WARMING'?'Đang hiệu chuẩn':"Đang hoạt động";
-  const note = synthetic ? "Dữ liệu giả lập." : null;
   const activeModel = Boolean(hasModel || synthetic);
   const { countdown, graceCountdown, effectiveState } = computeCountdown(telemetry, points, live, activeModel,countdownElapsed);
+  const inGrace=graceCountdown!=null;
+  const note = synthetic ? "Dữ liệu giả lập." : null;
   const displayState = effectiveState ?? telemetry?.prediction.state;
   const baseEval = computeLiveStressEvaluation(telemetry, points, live, activeModel, displayState);
   const trackerMatches=alertTracker?.device_id===deviceId && alertTracker?.session_id===telemetry?.session_id && alertTracker?.fresh!==false &&
@@ -295,20 +276,21 @@ export function PredictionPanel({
   const stressEval=trackerMatches?{...baseEval,highHoldSeconds:alertTracker?.high_hold_seconds??0,
     holdTargetSeconds:alertTracker?.hold_threshold_seconds??10}:baseEval;
   const alert = live && (hasModel || synthetic) && displayState === "ATTENTION";
-  const period = activePredictionPeriod(telemetry, points, live, activeModel, displayState);
+  durationAnchor.current = advancePredictionDuration(durationAnchor.current, telemetry, stressEval.tier,
+    live && activeModel && displayState === 'ATTENTION', inGrace);
+  const sincePacketMs = live && receivedAtMs != null ? Math.max(0, performance.now() - receivedAtMs) : 0;
+  const durationSeconds = predictionDurationSeconds(durationAnchor.current, sincePacketMs);
   const canResetAi = Boolean(onResetAi && live && hasModel && !synthetic);
   const showEscalationBox =
-    live &&
+    Boolean(pendingConfirmationAlert) || live &&
     activeModel &&
-    (stressEval.tier === "MODERATE" || stressEval.tier === "HIGH" || activeTeacherAlert != null);
-  const holdProgressPct = Math.min(100, Math.round((stressEval.highHoldSeconds / stressEval.holdTargetSeconds) * 100));
-  const alertFired = Boolean(activeTeacherAlert);
+    (stressEval.tier === "HIGH" || activeTeacherAlert != null);
 
   const handleAcknowledge = async () => {
-    if (!activeTeacherAlert || !onAcknowledgeAlert || acknowledging) return;
+    if (!confirmationAlert || !onAcknowledgeAlert || acknowledging) return;
     setAcknowledging(true);
     try {
-      await onAcknowledgeAlert(activeTeacherAlert.alert_id);
+      await onAcknowledgeAlert(confirmationAlert.alert_id);
     } finally {
       setAcknowledging(false);
     }
@@ -338,7 +320,9 @@ export function PredictionPanel({
   return <section className="prediction-panel" aria-labelledby="prediction-heading">
     <div className="prediction-header">
       <PanelTitle id="prediction-heading" icon={BrainCircuit}>Dự đoán AI</PanelTitle>
-      <span className="prediction-status" data-active={live && (hasModel || synthetic)} data-waiting-for-wear={status === "Chờ đo"}>{status}</span>
+      <PredictionStatus active={Boolean(live && activeModel && !inGrace &&
+        (effectiveState === 'NORMAL' || effectiveState === 'ATTENTION' || effectiveState === 'CALIBRATING') &&
+        (lifecycle?.version !== 3 || trackerMatches))} />
     </div>
     <div className="prediction-body">
       <div className="prediction-current">
@@ -346,75 +330,23 @@ export function PredictionPanel({
           state={displayState}
           stressTier={stressEval.tier}
           probability={displayState==='NORMAL'||displayState==='ATTENTION'?telemetry?.prediction.probability:null}
-          period={period}
+          durationSeconds={durationSeconds}
           countdown={countdown}
           graceCountdown={graceCountdown}
           modelVersion={telemetry?.model_version}
           live={live}
           synthetic={synthetic}
         />
-        {showEscalationBox && (
-          <div
-            className="teacher-escalation-box"
-            data-tier={alertFired ? "ALERTED" : stressEval.tier}
-            data-acked={Boolean(activeTeacherAlert?.acknowledged)}
-            role="status"
-            aria-live="polite"
-          >
-            {activeTeacherAlert?.acknowledged ? (
-              <div className="teacher-escalation-row">
-                <CheckCircle2 size={16} aria-hidden="true" />
-                <div>
-                  <strong>Giáo viên đã tiếp nhận hỗ trợ</strong>
-                  <p>Xác nhận bởi {activeTeacherAlert.acknowledged_by ?? "Giáo viên"}.</p>
-                </div>
-              </div>
-            ) : alertFired ? (
-              <div className="teacher-escalation-stack">
-                <div className="teacher-escalation-row">
-                  <BellRing size={16} aria-hidden="true" />
-                  <div>
-                    <strong>{activeTeacherAlert?.telegram_sent ? "Đã gửi cảnh báo Telegram" :
-                      activeTeacherAlert?.delivery_status === "FAILED" ? "Gửi cảnh báo chưa thành công" :
-                      activeTeacherAlert?.delivery_status === "DISABLED" ? "Đã ghi nhận cảnh báo; Telegram chưa bật" : "Đã ghi nhận cảnh báo trên hệ thống"}</strong>
-                    <p>{activeTeacherAlert?.hold_seconds ?? 0} giây mức cao được backend ghi nhận.</p>
-                  </div>
-                </div>
-                {activeTeacherAlert && onAcknowledgeAlert && (
-                  <button
-                    type="button"
-                    className="teacher-escalation-ack-btn"
-                    disabled={acknowledging}
-                    onClick={() => void handleAcknowledge()}
-                  >
-                    {acknowledging ? "Đang xác nhận..." : "Xác nhận đã hỗ trợ học sinh"}
-                  </button>
-                )}
-              </div>
-            ) : stressEval.tier === "HIGH" ? (
-              <div className="teacher-escalation-stack">
-                <div className="teacher-escalation-row">
-                  <ShieldAlert size={16} aria-hidden="true" />
-                  <div>
-                    <strong>Mức cao · {inGrace?'Tạm mất tín hiệu':lifecycle?.version===3&&!trackerMatches?'Đang đồng bộ':`kiểm chứng ${Math.min(10,Math.floor(stressEval.highHoldSeconds))}/${stressEval.holdTargetSeconds}s`}</strong>
-                    <p>{inGrace?'Chờ tín hiệu trở lại để xác nhận.':alertTracker?.confirmation_pending&&stressEval.highHoldSeconds>=10?'Chờ kết quả AI tiếp theo xác nhận.':'Hai kết quả AI mức cao cách nhau đủ 10s sẽ báo giáo viên.'}</p>
-                  </div>
-                </div>
-                <div className="teacher-hold-bar" aria-hidden="true">
-                  <span style={{ width: `${holdProgressPct}%` }} />
-                </div>
-              </div>
-            ) : (
-              <div className="teacher-escalation-row">
-                <ShieldAlert size={16} aria-hidden="true" />
-                <div>
-                  <strong>Căng thẳng vừa · chỉ hiển thị Dashboard</strong>
-                  <p>Chưa gửi cảnh báo về điện thoại giáo viên.</p>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        {showEscalationBox && <TeacherAlertNotice
+          alert={confirmationAlert}
+          holdSeconds={stressEval.highHoldSeconds}
+          holdTargetSeconds={stressEval.holdTargetSeconds}
+          signalLost={Boolean(inGrace)}
+          synchronizing={lifecycle?.version === 3 && !trackerMatches}
+          waitingForAi={Boolean(alertTracker?.confirmation_pending && stressEval.highHoldSeconds >= 10)}
+          busy={acknowledging}
+          onAcknowledge={confirmationAlert && onAcknowledgeAlert ? () => void handleAcknowledge() : undefined}
+        />}
         {note && <p className="prediction-note">{note}</p>}
         {hasModel && <p className="prediction-model">Mô hình: <span>{formatModelName(telemetry.model_version)}</span></p>}
         {(onResetAi || alert) && <div className="prediction-actions">
