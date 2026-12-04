@@ -1,0 +1,18 @@
+{
+  "format": "recovery-window-20s-study-v1",
+  "main_window_ms": 60000,
+  "auxiliary_window_ms": 20000,
+  "step_ms": 10000,
+  "consecutive_auxiliary_results": 2,
+  "auxiliary_normal_max": 0.65,
+  "auxiliary_spec": {"name": "recovery_lr_c0.3", "family": "logistic", "params": {"C": 0.3}},
+  "repeat_seeds": [20261203, 20261204, 20261205],
+  "minimum_negative_high_window_reduction": 0.20,
+  "minimum_negative_high_windows_for_reduction_guard": 20,
+  "maximum_stress_high_window_downshift_fraction": 0.02,
+  "require_no_lost_stress_alert_episodes": true,
+  "scope": "Retrospective paired GroupCV and replay only; existing data has already been exposed. No independent accuracy claim.",
+  "deployment": false,
+  "production_policy": "Unchanged 60s/10s, 80/90/65/85, HR/contact/grace and notification logic.",
+  "restriction": "A short-window recovery score is separate from the main probability. Never feed short-window features into the frozen 60s model or overwrite the reported main probability."
+}

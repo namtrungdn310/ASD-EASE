@@ -29,3 +29,14 @@ Tất cả notebook đã được chạy sẵn output (kèm bảng số liệu v
 ---
 
 > **Mẹo sử dụng:** Mở notebook bằng kernel `.venv`. Nếu muốn chạy lại toàn bộ từ đầu, chỉ cần chạy script `.\.venv\Scripts\python.exe scripts/build_notebooks.py`.
+
+## Thử nghiệm bổ sung trên dữ liệu gộp
+
+- [20-acc-spline-probability-study.ipynb](20-acc-spline-probability-study.ipynb): thử spline cho nhóm gia tốc trước Logistic Regression, giữ 32 feature/cửa sổ 60 giây và kiểm cùng baseline theo người. Đã chạy; **chưa áp dụng** vì giảm nhận nhầm ≥99% chưa ổn định và làm giảm khả năng lên mức. [Kết quả](../../docs/ml/23-ACC-SPLINE-RESULTS.md).
+
+- [19-recent-trends-60s-model.ipynb](19-recent-trends-60s-model.ipynb): giữ cửa sổ 60 giây, thêm 18 feature xu hướng gần đây và kiểm nested GroupCV với baseline. Đã chạy; **chưa thay model chính** vì chưa giảm được xác suất ≥99% và chưa giữ đều khả năng lên mức. [Kết quả](../../docs/ml/22-RECENT-TRENDS-RESULTS.md).
+
+- [18-short-window-recovery-study.ipynb](18-short-window-recovery-study.ipynb): thử model phụ 20 giây để đề nghị hạ mức, ba lần chia theo người × năm fold. Đã chạy; **chưa áp dụng** vì cải thiện ít và có đề nghị hạ nhầm trong đoạn stress. [Kết quả](../../docs/ml/21-RECOVERY20-RESULTS.md).
+
+- [17-hr-continuation-comparison.ipynb](17-hr-continuation-comparison.ipynb): đối chiếu HR quan sát với HR duy trì trọng số 0,25, giảm theo tuổi và giới hạn tổng đóng góp. Nested GroupCV cùng nhóm người, kiểm thử mất HR, Python/C++ parity; không thay model đang chạy. Đọc [kế hoạch](../../docs/ml/17-HR-CONTINUATION-STUDY.md) và [kết quả](../../docs/ml/17-HR-CONTINUATION-RESULTS.md).
+- Chạy lại riêng notebook 17 từ root: `.\.venv\Scripts\python.exe ai/scripts/run_hr_continuation_notebook.py`. Script lưu output sau từng cell; dùng lại checkpoint đúng hash thay vì fit lại các fold đã xong.

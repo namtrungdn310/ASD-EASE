@@ -1,5 +1,7 @@
 # Bước 3 — Đặc trưng Python và ESP
 
+**Phạm vi phiên bản:** tài liệu này đối chiếu bộ36cột `edge-features-v1` lịch sử, gồm quy tắc HR1/0,25. Model hiện hành `shared_lr_all15_wesad_v2` dùng bộ32cột `shared-stress-1hz-v1`, giữ HR thiếu thay vì điền nhịp vàng. Không áp dụng phần trọng số bên dưới cho model hiện hành; xem [kết quả kiểm tra luồng đang chạy](../integration/POST_CALIBRATION_CAPTURE.md#nhịp-duy-trì12s-và-đối-chiếu-trọng-số-hr--2026-12-03).
+
 Ngày kiểm chứng: **02/12/2026**. Thuộc quy trình ML mới: chốt nhãn → chốt nguồn → đồng nhất đặc trưng → chia tập → đánh giá → train. Không nhầm bước 3 này với bước chuyển đổi WESAD lịch sử hoặc nhóm 3 trong kế hoạch tích hợp thiết bị cũ.
 
 ## Kết quả
