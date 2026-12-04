@@ -99,6 +99,13 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare Python for real PWA certificate checks
+        run: |
+          python -m venv ../.venv
+          ../.venv/bin/python -m pip install -r ../backend/requirements.txt -r ../scripts/requirements-local.txt
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
