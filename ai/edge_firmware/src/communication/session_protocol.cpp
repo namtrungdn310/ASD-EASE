@@ -100,6 +100,14 @@ std::string telemetryJson(const ReadingSnapshot& s, uint64_t now, uint64_t times
       if(!graceExpired && std::isfinite(s.calibratedProbability) && s.calibratedProbability>=0)meta["calibrated_probability"]=s.calibratedProbability;
       else meta["calibrated_probability"]=nullptr;
       meta["reason_code"]=s.inferenceReason;
+      if(!graceExpired && s.explanation.available && s.inferenceSequence && s.hasModelPrediction &&
+          std::isfinite(s.rawProbability) && s.rawProbability>=0){
+        auto explanation=meta["explanation"].to<JsonObject>();
+        explanation["version"]=1;explanation["method"]="lr-logit-v1";
+        explanation["bias"]=s.explanation.bias;
+        explanation["hr"]=s.explanation.effects[0];explanation["gsr"]=s.explanation.effects[1];
+        explanation["motion"]=s.explanation.effects[2];explanation["availability"]=s.explanation.effects[3];
+      }
       if(s.hasAiLifecycle){
         auto life=meta["lifecycle"].to<JsonObject>();
         life["version"]=s.aiLifecycleVersion;life["window_seconds"]=graceExpired?0:s.aiWindowSeconds;

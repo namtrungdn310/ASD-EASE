@@ -5,6 +5,7 @@
 #include "MPU6050Sensor.h"
 #include "processing/shared_features.h"
 #include "shared_model_active.h"
+#include "processing/shared_model_explanation.h"
 #include "processing/alert_policy.h"
 
 namespace asd {
@@ -40,7 +41,7 @@ class SharedEdgeAiInference {
     // Check expiry before accepting recovery, so a late poll cannot reuse a
     // previous person's window after the full grace duration elapsed.
     if(gracing_ && now>=graceSinceMs_ && now-graceSinceMs_>=kGraceMs){
-      const bool waitFresh=graceNeedsFreshHr_ || (completed_ && !activeHr);
+      const bool waitFresh=graceNeedsFreshHr_ || (haveHr_ && !activeHr);
       clearWindow(waitFresh,graceNeedsFreshHr_?"HR_EXPIRED":"WEAR_LOST");
       return result_;
     }
@@ -48,8 +49,8 @@ class SharedEdgeAiInference {
       if(!contact || (waitFreshHr_ && !hr) || (!ppg.contactSettled && !hr))return result_;
       started_=true;startedAtMs_=now;waitFreshHr_=false;
     }
-    if(!contact || (completed_ && (!activeHr || sensorsCalibrating))){
-      if(!gracing_){gracing_=true;graceSinceMs_=now;graceNeedsFreshHr_=completed_ && !activeHr;}
+    if(!contact || (haveHr_ && !activeHr) || (completed_ && sensorsCalibrating)){
+      if(!gracing_){gracing_=true;graceSinceMs_=now;graceNeedsFreshHr_=haveHr_ && !activeHr;}
       result_.graceRemainingMs=static_cast<uint16_t>(kGraceMs-(now-graceSinceMs_));
       result_.measurementState="GRACE";
       // Preserve the existing result/window and inference identity during grace.
@@ -108,6 +109,7 @@ class SharedEdgeAiInference {
       result_.windowEndBootMs=features_.end();result_.nextInferenceMs=10000;
       result_.evaluatedAtBootMs=now;
       result_.rawProbability=static_cast<float>(probability);
+      result_.explanation=explainSharedModel(values);
       result_.policyProbabilityPpm=AlertPolicy::ppm(probability);
       result_.probability=float(result_.policyProbabilityPpm)/1000000.f;
       result_.modelClass=probability>=active_shared_model::kClassThreshold?1:0;

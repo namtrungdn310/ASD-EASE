@@ -2,6 +2,7 @@
 // Logic giao thức độc lập Arduino để chạy đúng cùng mã trong native tests.
 #include <ArduinoJson.h>
 #include "processing/measurement_quality.h"
+#include "processing/model_explanation.h"
 #include <array>
 #include <cstdint>
 #include <deque>
@@ -20,6 +21,7 @@ struct Outbound {
   bool retain = false;
 };
 struct ReadingSnapshot {
+  ModelExplanation explanation{};
   bool hasMetricQuality = false;
   MeasurementQuality hrQuality{}, gsrQuality{}, accelerationQuality{}, rotationQuality{};
   uint64_t capturedAtMs = 0;

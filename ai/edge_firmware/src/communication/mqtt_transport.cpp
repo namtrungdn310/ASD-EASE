@@ -1,6 +1,7 @@
 #include "communication/mqtt_transport.h"
 #include "communication/network_settings.h"
 #include "communication/raw_transport.h"
+#include "communication/telemetry_schedule.h"
 #include "board_config.h"
 #include <WiFi.h>
 #include <mqtt_client.h>
@@ -177,7 +178,8 @@ void networkTask(void*) {
   clientId = std::string("asd-") + randomId().substr(0, 24);
   uint32_t wifiBackoff = 1000, mqttBackoff = 1000;
   uint64_t wifiNext = 0, mqttNext = 0, connectingAt = 0, wifiAttemptAt = 0;
-  uint64_t nextTelemetry = 0, lastMetrics = 0;
+  uint64_t lastMetrics = 0;
+  asd::TelemetrySchedule telemetrySchedule;
   uint64_t loggedGeneration = 0, lastErrorLog = 0;
   std::string loggedState = "IDLE", loggedError;
   bool wifiAttempt = false, ready = false, subscribedOnce = false;
@@ -246,6 +248,7 @@ void networkTask(void*) {
         for (int i=0; i<3; ++i) if (subscribeIds[i] == id) subAck[i] = true;
       if (subscribedOnce && !ready && subAck[0] && subAck[1] && subAck[2]) {
         ready = true;
+        telemetrySchedule.reconnect();
         // Core connected() đã tạo nonce trước CONNECT. Tick chỉ sau cả hai SUBACK.
         asd::Outbound online{"presence", protocol.presence(true), 1, true};
         if (!send(online, now)) connectionFailed = true;
@@ -283,7 +286,9 @@ void networkTask(void*) {
           portEXIT_CRITICAL(&statsMux);
           if (!ok) { connectionFailed = true; break; }
         }
-        if (now >= nextTelemetry) {
+        if (xQueuePeek(snapshotQueue, &snapshot, 0) == pdTRUE &&
+            telemetrySchedule.due(now, snapshot.capturedAtMs, snapshot.aiMeasurementId,
+                                  snapshot.aiGraceRemainingMs, snapshot.hasAiLifecycle)) {
           // Chỉ gửi snapshot sau khi backend đồng bộ/xác nhận.
           // Không gửi ngoài phiên để lách START/ACK khi protocol từ chối.
           if (xQueueReceive(snapshotQueue, &snapshot, 0) == pdTRUE) {
@@ -296,9 +301,10 @@ void networkTask(void*) {
               if (ok) ++stats.publishOk; else ++stats.publishFail;
               portEXIT_CRITICAL(&statsMux);
             }
+            telemetrySchedule.sent(frameAt, snapshot.capturedAtMs,
+              snapshot.aiMeasurementId, snapshot.aiGraceRemainingMs);
           }
 
-          nextTelemetry = now + 1000;
         }
       }
     }

@@ -1,11 +1,13 @@
 #pragma once
 #include <cstdint>
+#include "processing/model_explanation.h"
 namespace asd {
 enum class AiStressTier : uint8_t { NONE=0, MODERATE=1, HIGH_STRESS=2 };
 inline const char* stressTierName(AiStressTier tier){
   return tier==AiStressTier::HIGH_STRESS?"HIGH":tier==AiStressTier::MODERATE?"MODERATE":"NONE";
 }
 struct AiInferenceResult {
+    ModelExplanation explanation{};
     uint64_t inferenceSequence = 0;
     uint64_t evaluatedAtBootMs = 0;
     float calibratedProbability = -1.0f;

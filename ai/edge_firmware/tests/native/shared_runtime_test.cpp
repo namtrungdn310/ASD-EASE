@@ -4,6 +4,7 @@
 #include <iostream>
 #include <vector>
 #include "processing/shared_edge_ai.h"
+#include "communication/telemetry_schedule.h"
 
 struct Fixture {
   asd::SharedEdgeAiInference model;
@@ -31,6 +32,44 @@ struct Fixture {
 };
 
 int main(){
+  asd::TelemetrySchedule schedule;
+  assert(schedule.due(1000,1000,1,0,true));
+  schedule.sent(1000,1000,1,0);
+  assert(!schedule.due(1100,1100,1,0,true));
+  assert(schedule.due(1200,1200,1,5200,true)); // First 5s goes out immediately.
+  schedule.sent(1200,1200,1,5200);
+  assert(!schedule.due(1300,1300,1,5100,true)); // No flooding during same grace.
+  assert(schedule.due(1350,1350,1,0,true)); // Recovery is immediate too.
+  schedule.sent(1350,1350,1,0);
+  assert(schedule.due(1400,1400,2,0,true)); // Reset/new measurement.
+  schedule.sent(1400,1400,2,0);
+  assert(!schedule.due(2399,2399,2,0,true));
+  assert(schedule.due(2400,2400,2,0,true)); // Ordinary readings still 1 Hz.
+  schedule.sent(2400,2400,2,4000);
+  assert(!schedule.due(2450,2450,2,3950,true));
+  assert(schedule.due(2500,2500,2,5200,true)); // Drop/recovery between frames.
+  schedule.reconnect();
+  assert(schedule.due(2501,2501,2,0,true));
+  // The explanation must reconstruct the unchanged predictor over observed and
+  // missing inputs, including missing-value indicators and train-only scaling.
+  for (unsigned sample=0;sample<500;++sample) {
+    double input[32];
+    for (unsigned i=0;i<32;++i)
+      input[i]=(sample+i)%11==0 ? asd::SharedFeatures::missing :
+        (double((sample*7+i*13)%100)/9.-3.);
+    const double before=active_shared_model::predict(input);
+    const auto explanation=asd::explainSharedModel(input);
+    assert(before==active_shared_model::predict(input));
+#if ASD_SHARED_MODEL_V1
+    assert(!explanation.available);
+#else
+    assert(explanation.available);
+    double z=explanation.bias;
+    for (double term:explanation.effects) z+=term;
+    const double reconstructed=z>=0?1./(1.+std::exp(-z)):std::exp(z)/(1.+std::exp(z));
+    assert(std::fabs(before-reconstructed)<1e-12);
+#endif
+  }
   using Tier=asd::AiStressTier;
   assert(asd::AlertPolicy::transition(Tier::NONE,799999)==Tier::NONE);
   assert(asd::AlertPolicy::transition(Tier::NONE,800000)==Tier::MODERATE);
@@ -60,6 +99,13 @@ int main(){
     durations.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
     assert(r.hasProbability && std::isfinite(r.probability));
     assert(r.inferenceSequence==(now-61000)/10000+1 && r.windowSeconds==60);
+#if !ASD_SHARED_MODEL_V1
+    assert(r.explanation.available);
+    double z=r.explanation.bias;
+    for(double term:r.explanation.effects)z+=term;
+    const double explained=z>=0?1./(1.+std::exp(-z)):std::exp(z)/(1.+std::exp(z));
+    assert(std::fabs(explained-r.rawProbability)<1e-7);
+#endif
   }
   const auto sequence=active.tick(180000).inferenceSequence;
   const auto probability=active.tick(180000).probability;
@@ -102,10 +148,33 @@ int main(){
   }
   expiredHr.warm(91000);
 
+  // Once acquired, HR has the same 15s lease during warmup and READY.
+  // Never enter an endless grace cycle while still looking for the first beat.
+  Fixture warmupHr;
+  warmupHr.tick(1000);
+  r=warmupHr.tick(16000,true,false);
+  assert(r.graceRemainingMs==0 && !r.hasProbability);
+  r=warmupHr.tick(16001,true,false);
+  assert(r.graceRemainingMs==5200 && std::strcmp(r.measurementState,"GRACE")==0);
+  const auto warmupMeasurement=r.measurementId;
+  r=warmupHr.tick(18001,true,false);
+  assert(r.graceRemainingMs==3200);
+  r=warmupHr.tick(19000);
+  assert(r.graceRemainingMs==0 && r.measurementId==warmupMeasurement);
+  warmupHr.tick(34001,true,false);
+  r=warmupHr.tick(39201,true,false);
+  assert(r.windowSeconds==0 && r.measurementId!=warmupMeasurement);
+  assert(std::strcmp(r.resetReason,"HR_EXPIRED")==0);
+  for(uint64_t now=40000;now<60000;now+=1000){
+    r=warmupHr.tick(now,true,false);
+    assert(r.windowSeconds==0 && r.graceRemainingMs==0);
+  }
+
   const auto preserved=active.tick(265000).inferenceSequence;
   active.model.reset();
   r=active.tick(266000,false,false);
   assert(!r.hasProbability && r.inferenceSequence==preserved && r.windowSeconds==0);
+  assert(!r.explanation.available);
   assert(sequence>0 && probability>=0);
   std::sort(durations.begin(),durations.end());
   std::cout<<"PASS shared measurement lifecycle: unworn, no-HR surface, 60s warmup, 10s stride, "

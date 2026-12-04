@@ -1,6 +1,7 @@
 #include "communication/telemetry_serializer.h"
 #include "shared_model_active.h"
 #include "processing/shared_features.h"
+#include "processing/shared_model_explanation.h"
 #include "processing/ai_result.h"
 #include "processing/alert_policy.h"
 #include <iostream>
@@ -143,6 +144,7 @@ int main() {
   snapshot.modelClass=probability>=active_shared_model::kClassThreshold?1:0;
   snapshot.predictionProbability=float(snapshot.policyProbabilityPpm)/1000000.f;
   snapshot.rawProbability=static_cast<float>(probability);
+  snapshot.explanation=asd::explainSharedModel(values);
   const auto tier=asd::AlertPolicy::transition(asd::AiStressTier::NONE,snapshot.policyProbabilityPpm);
   snapshot.aiTier=asd::stressTierName(tier);
   snapshot.predictionState=tier==asd::AiStressTier::NONE?"NORMAL":"ATTENTION";

@@ -670,6 +670,7 @@ void loop() {
   snapshot.rawProbability = aiResult.rawProbability;
   snapshot.calibratedProbability = aiResult.calibratedProbability;
   snapshot.inferenceReason = aiResult.reasonCode;
+  snapshot.explanation = aiResult.explanation;
 #if ASD_USE_SHARED_MODEL
   snapshot.hasAiLifecycle = true;
   snapshot.aiLifecycleVersion = 3;
