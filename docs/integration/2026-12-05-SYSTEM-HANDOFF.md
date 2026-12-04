@@ -25,7 +25,16 @@
 - PlatformIO: `esp32s3_network_check` và `esp32s3_serial_check` build đạt. CI tiếp tục kiểm toàn bộ profile và broker tích hợp độc lập.
 - Các cảnh báo deprecation của thư viện test đã được ghi nhận; không có test bị bỏ qua để che lỗi.
 
-Hướng dẫn máy mới: [LOCAL_SETUP.md](../LOCAL_SETUP.md), [HTTPS/PWA](PWA-SETUP.md). Kiểm bản clone độc lập và kết quả CI được ghi bổ sung sau khi thực sự chạy.
+## Bản clone độc lập
+
+Đã clone chỉ từ Git, tạo .venv mới và cài đúng hai file requirements như hướng dẫn. Không sao chép node_modules, .env, header Wi-Fi, certificate hoặc dataset từ workspace gốc.
+
+- `npm ci`, 264/264 kiểm thử frontend và production build đạt.
+- 317/317 kiểm thử backend đạt trên môi trường Python mới.
+- Tạo thật bộ identity MQTT/HTTP và CA/VAPID riêng trong thư mục local của clone; chạy lại giữ nguyên khóa, không thay bằng khóa workspace gốc. Wi-Fi vẫn để người cài điền, không lấy SSID/mật khẩu từ máy gốc.
+- CI frontend đã được sửa để tạo .venv và cài Python dependency trước bài kiểm chứng chỉ thật. Không bỏ qua bài kiểm tra khi thiếu dependency.
+
+Hướng dẫn máy mới: [LOCAL_SETUP.md](../LOCAL_SETUP.md), [HTTPS/PWA](PWA-SETUP.md). Kết quả CI theo từng SHA và trạng thái merge được lưu ở [PR #27](https://github.com/namtrungdn310/ASD-EASE/pull/27); chỉ merge khi các check của head hiện hành đạt.
 
 ## Giới hạn nghiệm thu
 
