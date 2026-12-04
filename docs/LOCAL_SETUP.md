@@ -1,75 +1,81 @@
-# Cài đặt và cấu hình trên máy
+# Cài trên laptop Windows mới
 
-**Luồng local cho Trung/Tân:** dùng [npm run dev](integration/05-ONE-COMMAND-DEV.md) để tự bật broker/backend/frontend và cấp cookie local. Dashboard chờ bạn chọn thiết bị rồi bấm **Kết nối** mới mở WebSocket; phiên backend tự mở khi ESP đồng bộ vẫn độc lập. Không cần DevTools hoặc MQTT Explorer. Các mục chạy từng dịch vụ bên dưới dùng để tra cứu/chẩn đoán.
+Bản bàn giao ngày 05/12/2026. Không sao chép `.env`, credential, khóa HTTPS hoặc dữ liệu người tham gia từ laptop cũ. Model đã nằm trong mã firmware; chạy demo không cần dataset hoặc huấn luyện lại.
 
-## File cấu hình
+## 1. Công cụ và mã nguồn
 
-- .env.example là mẫu được theo dõi trong Git, không chứa secret thật.
-- Backend đọc .env theo thư mục chạy; chạy backend trực tiếp từ backend/.
-- Vite đọc cấu hình trong frontend/, dùng frontend/.env.local để ghi giá trị riêng.
-- VITE_* là công khai, nằm trong mã build trình duyệt; không đặt mật khẩu/token/Wi-Fi.
-- .env và .env.* được bỏ qua, trừ .env.example.
-
-## Backend trực tiếp
-
-**Từ nhánh04:** đọc [hướng dẫn MQTT/xác thực](integration/04-SETUP.md) trước. Chạy `scripts/setup_local_mqtt.py` để tạo registry và secret ngẫu nhiên, rồi nạp backend.env vào tiến trình. Mẫu .env có secret trống nên không thể chạy nguyên xi. Giữ cấu hình local cũ, không ghi đè.
-
-Chỉ sao chép khi chưa có cấu hình local; không ghi đè file đang dùng:
+Cài các công cụ còn thiếu bằng PowerShell:
 
 ```powershell
-Copy-Item -LiteralPath .env.example -Destination backend/.env
+winget install --exact --id Git.Git --source winget
+winget install --exact --id OpenJS.NodeJS.22 --source winget
+winget install --exact --id Python.Python.3.12 --source winget
+winget install --exact --id Docker.DockerDesktop --source winget
 ```
 
-Settings bỏ qua khoá thừa; Vite trong file backend không cấu hình frontend. Ngoài DATABASE_URL/RAW_STORAGE_DIR/CORS_ORIGINS, nhánh04 thêm registry, MQTT, token người vận hành và cookie; xem .env.example và hướng dẫn liên kết trên. Host/port HTTP truyền qua Uvicorn.
+Docker cần WSL 2 và ảo hóa. Nếu thiếu, chạy `wsl --install --no-distribution` và `wsl --update` bằng PowerShell quản trị; khởi động lại Windows khi được yêu cầu. Mở lại VS Code để nhận PATH mới, mở Docker Desktop và chờ Engine running. Repo riêng tư cần chủ repo mời tài khoản GitHub làm collaborator trước.
 
 ```powershell
-Push-Location backend
-..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
-Pop-Location
+git clone --branch dev https://github.com/namtrungdn310/ASD-EASE.git
+cd ASD-EASE
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt -r scripts/requirements-local.txt
+.\.venv\Scripts\python.exe -m pip install platformio==6.2.0 pyserial
 ```
 
-Chạy đúng thư mục để SQLite và đường lưu tương đối trỏ về backend.
+Không cần kích hoạt .venv. Nếu PowerShell chặn npm.ps1, dùng `npm.cmd` thay `npm`, hoặc chạy `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` một lần.
 
-## Frontend trực tiếp
+## 2. LAN và ESP
 
-Nếu cần, tạo frontend/.env.local:
+Laptop/ESP dùng mạng có thể liên lạc trực tiếp, ESP cần Wi-Fi 2,4 GHz. Wi-Fi yêu cầu đăng nhập trên trang web hoặc bật AP isolation có thể không dùng được; dùng hotspot laptop hoặc router riêng.
 
-```dotenv
-VITE_API_BASE_URL=http://localhost:8000
-VITE_WS_URL=ws://localhost:8000/api/v1/ws/live
-```
-
-Từ thư mục gốc:
+Chạy lần đầu:
 
 ```powershell
-npm --prefix frontend run dev
+npm.cmd run dev
 ```
 
-Vite listens on `127.0.0.1` by default so the development server is not exposed to the LAN.
+Lệnh tự cài dependency frontend theo lockfile, tạo credential riêng cho laptop, sinh `ai/edge_firmware/include/network_config.h`, bật broker/backend và mở Dashboard. Không tự nạp ESP.
 
-Vite đọc biến khi khởi động/build. Đổi cấu hình thì khởi động lại dev server hoặc build lại. Đổi biến môi trường runtime không tự sửa bundle tĩnh.
+Nếu có nhiều card mạng và chưa chọn được IP, chép `network_config.example.h` sang `network_config.h` khi chưa có file local, dùng `ipconfig` đọc IPv4 trên mạng ESP sẽ nối; điền `MQTT_BROKER_HOST` bằng IP đó rồi chạy lại.
 
-## Docker Compose
+Điền `WIFI_SSID`, `WIFI_PASSWORD` trong header local. Giữ `MQTT_DEVICE_ID` đúng thiết bị đã đăng ký. Launcher tự đồng bộ IP, tài khoản MQTT và HTTP token, không tự đổi SSID/mật khẩu Wi-Fi.
+
+Cắm ESP bằng cáp truyền dữ liệu. Giữ terminal web đang chạy, mở terminal thứ hai tại root repo:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/setup_local_mqtt.py
-docker compose --profile ai config --quiet
-docker compose up -d --build backend frontend
+npm.cmd run device:flash
 ```
 
-compose.yaml đặt trực tiếp đường lưu container và build.args frontend. .env ở root không tự thay các giá trị không được nội suy; cần sửa cấu hình phù hợp, build lại frontend khi đổi Vite. Secret thật ở file local bị bỏ qua.
+Lệnh này mới build/nạp cấu hình mới. Nếu Windows không thấy ESP, kiểm cáp/cổng USB và `.\.venv\Scripts\python.exe -m serial.tools.list_ports -v`. Không chọn cổng Bluetooth. Giữ nguyên dây cảm biến; USB nạp/log/cấp nguồn, dữ liệu lên web đi qua Wi-Fi/MQTT.
 
-## Firmware và LAN
+Ở Dashboard chọn thiết bị → Kết nối. Mỗi lần bấm kết nối thủ công mở lượt mới; chờ ESP xác nhận và hiệu chuẩn 60 giây. Sau đó AI dùng cửa sổ 60 giây, cập nhật mỗi 10 giây. Mất tiếp xúc có 5 giây chờ; đó là thời gian thật trên ESP, không được kéo dài khi tải lại trang.
 
-- platformio.ini hiện dùng esp32s3_supermini, firmware0.2.0, board esp32-s3-devkitc-1, flash cấu hình4 MB. Chưa phải kết quả nhận dạng board.
-- Build từ root: .\.venv\Scripts\pio.exe run -d ai/edge_firmware.
-- Wi-Fi/credential local nằm trong ai/edge_firmware/include/network_config.h bị bỏ qua; file example có trong Git. Chép file này chưa làm networking hoạt động.
-- ESP32 dùng IP LAN laptop. localhost trên ESP32 là chính nó; tên service Docker không phải DNS LAN.
-- Broker MQTT có địa chỉ/cổng riêng; HTTP raw dùng backend8000. Backend MQTT đã có ở04; firmware MQTT ở05, raw client/lưu bền ở06/07. Broker demo chỉ mở loopback, muốn thử LAN cần cấu hình quyền và listener theo hướng dẫn04.
-- Browser trên máy LAN khác cũng không dùng localhost để trỏ laptop; cần API/WS URL và CORS đúng.
+Nếu LAN bị tường lửa chặn, dùng phần Cho phép kết nối LAN trong Hướng dẫn; chỉ mở cổng trên interface/subnet được chọn. Không tắt tường lửa toàn máy.
 
-## File IDE sinh tự động
+## 3. Điện thoại và thông báo
 
-.vscode và compile_commands.json chứa cấu hình/đường dẫn máy riêng, không theo dõi trong Git. Lượt dọn tích hợp 15/11/2026 đã bỏ các bản sinh tự động khỏi repo, giữ file local trên máy đang làm việc. Tạo lại bằng PlatformIO khi cần.
+Trong Dashboard mở Điện thoại. Nếu chưa thiết lập, nhập email → Sinh lệnh. Email có thể dùng chung cho nhiều laptop; mỗi laptop có bộ khóa riêng. Dừng launcher bằng Ctrl+C, chạy lệnh thiết lập rồi mở lại:
 
-Xem [phần cứng](HARDWARE_PROFILE.md) và [tiến độ](integration/PROGRESS.md).
+```powershell
+npm.cmd run pwa:setup -- --contact "email-cua-ban@example.com"
+npm.cmd run dev
+```
+
+Terminal in địa chỉ tải CA và PWA HTTPS theo tên `.local` cố định. Cài CA, bật tin cậy và thêm PWA lên màn hình chính theo mục iPhone/Android tại [hướng dẫn HTTPS/PWA](integration/PWA-SETUP.md) hoặc bản [hướng dẫn HTML ngoại tuyến](../frontend/public/huong-dan.html). Không dùng localhost trên điện thoại; không chép khóa riêng sang điện thoại.
+
+Tạo QR/PIN mới ở Điện thoại trên laptop và ghép trong ứng dụng điện thoại. Bật thông báo, cho phép quyền hệ điều hành. Chuông trong trang cần được trình duyệt cho phép; nếu hiện nút Bật chuông báo, chạm một lần. Mức Cần theo dõi duy trì đủ 10 giây và có hai kết quả AI xác nhận mới phát cảnh báo; phần mềm không tự tạo kết quả AI để thử chuông.
+
+Giữ laptop/ESP/điện thoại cùng LAN và laptop đang chạy. PWA không phải dịch vụ cloud: laptop ngủ/tắt hoặc điện thoại rời LAN sẽ không nhận dữ liệu trực tiếp. Thông báo khi khóa màn hình còn cần Internet tới dịch vụ push Apple/Google, quyền thông báo và thiết lập thiết bị phù hợp.
+
+## 4. Dùng lại và đổi máy/mạng
+
+- Hằng ngày: mở Docker Desktop, bật LAN/hotspot và ESP, chạy `npm.cmd run dev`, bấm Kết nối.
+- Sửa Wi-Fi/IP/credential hoặc firmware: chạy `npm.cmd run device:flash` trước khi thử lại. Nút Kết nối không nạp firmware.
+- Đổi mạng trên cùng laptop: launcher cập nhật IP và chứng chỉ cho tên `.local` đang có; giữ CA/khóa local. Nếu mạng không phân giải mDNS, kiểm mạng trước khi thay chứng chỉ.
+- Đổi laptop: setup lại credential/HTTPS và nạp ESP theo laptop mới; điện thoại cần tin cậy CA của laptop mới và ghép lại bằng PIN mới.
+- Có bản giao diện mới: PWA hiện Cập nhật; không cần xóa ứng dụng hoặc dữ liệu.
+- Chẩn đoán HTTPS: `npm.cmd run pwa:doctor`. Dừng riêng dịch vụ dự án: `npm.cmd run dev:stop`.
+
+Cổng launcher mặc định: web 5173, API loopback 8002, HTTP raw LAN 8003, MQTT LAN 1883, PWA HTTPS 8443, tải CA 8444, mDNS UDP 5353. Chỉ chạy một launcher trên laptop. Raw, nhãn, credential và chứng chỉ local đều không đưa vào Git.

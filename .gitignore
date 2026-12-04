@@ -51,6 +51,7 @@ ai/.generated/
 mosquitto/config/password.txt
 mosquitto/data/
 infra/mosquitto/local/
+infra/pwa/local/
 backend/storage/local/
 *.db.*.bak
 backend/storage/mqtt-receiver.lock

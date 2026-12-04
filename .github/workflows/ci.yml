@@ -47,7 +47,7 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: backend/requirements.txt
-      - run: python -m pip install -r requirements.txt
+      - run: python -m pip install -r requirements.txt -r ../scripts/requirements-local.txt
       - run: python -m pytest -q
 
       - name: Validate HTTP simulator lifecycle and WebSocket transport
@@ -107,6 +107,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: node --test ../scripts/dev-firmware.test.mjs
+      - name: Validate PWA publishing and HTTPS gateway
+        run: node --test ../scripts/pwa-build.test.mjs ../scripts/pwa-gateway.test.mjs
       - run: npm run build
       - run: npm audit --omit=dev
 

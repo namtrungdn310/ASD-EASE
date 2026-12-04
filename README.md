@@ -6,7 +6,7 @@
 
 ESP32-S3 Super Mini tự xử lý tín hiệu, kiểm tra chất lượng, tạo mức nền/đặc trưng, chạy mô hình và quyết định trạng thái. Laptop chỉ nhận/lưu và hiển thị trên LAN; không cần Internet hoặc USB truyền dữ liệu khi thi đấu.
 
-MQTT dùng cho telemetry/điều khiển, HTTP cho raw, WebSocket cho trình duyệt. Nhánh04 đã triển khai backend MQTT và thử bằng thiết bị giả qua broker thật; client ESP32 thuộc nhánh05.
+MQTT dùng cho telemetry/điều khiển, HTTP cho raw, WebSocket cho Dashboard. Điện thoại có PWA HTTPS riêng, cùng backend, báo cáo và trạng thái xác nhận cảnh báo.
 
 ## Cấu trúc
 
@@ -27,6 +27,8 @@ Xem [Git/GitHub](docs/GIT_WORKFLOW.md), [10 nhánh tích hợp](docs/integration
 
 ## Chạy thử
 
+Laptop mới: làm theo [cài đặt từ đầu](docs/LOCAL_SETUP.md), hoặc mở [bản hướng dẫn HTML](frontend/public/huong-dan.html) sau khi clone. Trong Dashboard có mục **Hướng dẫn** dưới **Báo cáo**. Phần điện thoại xem [HTTPS/PWA](docs/integration/PWA-SETUP.md).
+
 Chạy local cho Trung/Tân: mở Docker Desktop rồi dùng `npm run dev` ở root hoặc frontend. Lệnh bật broker/backend và mở Dashboard; chọn thiết bị rồi bấm **Kết nối** để bắt đầu theo dõi. Dashboard không tự build/nạp ESP. Khi cần nạp firmware qua USB, chạy `npm run device:flash` ở root. Xem [luồng chạy và thiết lập](docs/integration/05-ONE-COMMAND-DEV.md).
 
 Đọc [cài đặt local](docs/LOCAL_SETUP.md). Cần Docker Desktop/Compose; chạy trực tiếp cần Python3.12+, Node22+ và PlatformIO.
@@ -35,9 +37,9 @@ Chạy local cho Trung/Tân: mở Docker Desktop rồi dùng `npm run dev` ở r
 npm run dev
 ```
 
-Dashboard: <http://localhost:5173>. API health: <http://localhost:8000/api/v1/health>. OpenAPI: <http://localhost:8000/docs>.
+Dashboard: <http://localhost:5173>. Launcher dùng API health <http://localhost:8002/api/v1/health> và OpenAPI <http://localhost:8002/docs>.
 
-Lần đầu cần tạo credential local, đăng nhập trước khi Dashboard nhận dữ liệu. Xem [hướng dẫn nhánh04](docs/integration/04-SETUP.md). ESP32 dùng IP LAN laptop, không dùng localhost; broker demo mặc định chỉ mở loopback.
+Launcher tự tạo credential và đăng nhập local; người dùng chọn thiết bị rồi bấm Kết nối. ESP dùng IP LAN laptop. Lần đầu hoặc khi đổi cấu hình Wi-Fi cần nạp lại bằng `npm run device:flash`.
 
 ## Chạy thiết bị giả lập
 
@@ -78,9 +80,7 @@ Profile build ESP32-S3 là cấu hình tạm, không chứng minh board/cảm bi
 
 ## Đang ở đâu?
 
-Giai đoạn01 đã DONE;02 còn thiếu nghiệm thu trực quan. Driver03–06 có code nhưng thiếu phép đo. Nhánh tích hợp03 đã merge [PR #12](https://github.com/namtrungdn310/ASD-EASE/pull/12), commit752bd5d. Nhánh04 có backend MQTT/phiên đã kiểm thử và push [PR #13](https://github.com/namtrungdn310/ASD-EASE/pull/13); hoàn tất khi PR merge vào dev sau đủ CI. Hai hệ đánh số giai đoạn và nhánh khác nhau.
-
-Xem [tiến độ giai đoạn](docs/PROGRESS.md), [bàn giao03](docs/integration/03-HANDOFF.md) và [mục lục](docs/README.md). Không suy hoàn thành từ file khung.
+Bản bàn giao 05/12/2026 dùng model `shared_lr_all15_wesad_v2`, firmware shared32, cửa sổ 60 giây/cập nhật 10 giây. Có Dashboard, báo cáo theo ngày/tháng, gán nhãn sau hiệu chuẩn, PWA điện thoại và đồng bộ xác nhận hỗ trợ. Xem [nhật ký PWA](docs/integration/PWA-IMPLEMENTATION-LOG.md) và [API](docs/API_CONTRACT.md). Khả năng đo HR thực tế và chất lượng mô hình vẫn cần đối chiếu khi nghiệm thu; CI không thay kiểm tra trên người đeo.
 
 ## Riêng tư
 

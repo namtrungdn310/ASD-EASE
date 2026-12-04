@@ -1,18 +1,24 @@
 # Chạy local: mở web trước, kết nối thiết bị khi cần
 
+Điện thoại có giao diện riêng/PWA: [setup HTTPS trên từng laptop](PWA-SETUP.md). Tên `.local` cố định theo laptop; `npm run dev` tự bật gateway, công bố tên LAN và theo dõi thay đổi frontend để build bản điện thoại. Bấm **Cập nhật** trên điện thoại khi có bản mới. Kiểm tra setup bằng `npm run pwa:doctor`; luồng nạp ESP vẫn riêng. Nhận Web Push khi khóa màn hình cần bật quyền và nghiệm thu trên iPhone thật.
+
 **Cập nhật 03/12/2026:** nguồn firmware shared32 mới là0.5.3, model LR `shared_lr_all15_wesad_v2`, lifecycle3/policy `shared-alert-v2`. Xem [kết quả chọn model](../ml/20-LR-EXTRATREES-SELECTION.md), [hợp đồng hiện hành](../contracts/MEASUREMENT_LIFECYCLE_V3.md) và [nhật ký vòng đời](../SYSTEM_LIFECYCLE_EXECUTION.md). Bản đã nạp trên board phải được kiểm riêng; không suy từ phiên bản source. Lệnh mở web không tự nạp model mới.
 
 Launcher đồng bộ thêm token raw DEVICE và cổng HTTP LAN8003 vào header local. Không đổi Wi-Fi người dùng đã nhập, không đưa secret vào Git, không tự nạp ESP. Khi chạy firmware mới, raw đi HTTP riêng; dữ liệu Dashboard tiếp tục MQTT→backend→WebSocket. Cổng browser/API loopback8002 giữ nguyên. Nếu chặn bởi Windows Firewall, chỉ cho phép TCP8003 trên mạng Private/phạm vi LAN cần dùng; không tắt toàn bộ tường lửa.
 
-Không cần nhập mã người trước đo. Khi tháo cảm biến và hết ân hạn5,2s, lượt thu đủ ít nhất5gói sau hiệu chuẩn sẽ mở biểu mẫu nhập mã người/nhãn. Chọn mã đã lưu hoặc nhập mã mới; không tự điền người của lượt trước, không lấy dự đoán AI làm nhãn. Nút **Gán nhãn** chỉ để mở lại lượt đã lưu khi cần.
+Không cần nhập mã người trước đo hoặc bấm nút gán nhãn. Trong lúc đang theo dõi, khi tháo cảm biến/mất HR và hết ân hạn5,2s do firmware xác nhận, lượt thu đủ ít nhất5gói sau hiệu chuẩn sẽ mở biểu mẫu gán nhãn. Đặt lại trước khi hết đếm ngược thì tiếp tục lượt đang đo, không hiện hộp. Bảng thời gian10s luôn hiện: tô từng đoạn hoặc chọn No stress hết/Stress hết, xác nhận ngữ cảnh rồi chọn Trường/Nhóm và Người đeo. Danh sách có mã cũ và gợi ý mã người tiếp theo; có thể thêm trường. Mã mới chỉ được ghi nhận khi lưu nhãn thành công. Không tự điền người của lượt trước, không lấy dự đoán AI làm nhãn.
+
+Số **Đợt 1, 2, 3…** đếm các lượt hiện hộp gán nhãn trong lần kết nối hiện tại. Ngắt rồi kết nối lại, tải lại trang hoặc mở web mới sau `npm run dev` đều bắt đầu từ Đợt1. Số này không phải ID trong DB; lưu dữ liệu vẫn dùng `capture_id` riêng, không xóa/ghi đè lượt trước. Phần “Lượt đã lưu gần nhất” là lịch sử chung đã lưu trên backend.
 
 Lượt gán nhãn mới chỉ tính từ khi ESP xác nhận đủ60s hiệu chuẩn đầu; history/raw và biểu đồ vẫn giữ dữ liệu để kiểm tra. Reset khi chưa đủ60s không mở cổng thu; reset cùng người sau khi đủ giữ mốc đã hoàn tất. GRACE tạm ngừng lấy mẫu cho lượt, hồi phục trước hạn tiếp tục; hết hạn đóng lượt và lượt đeo mới phải hiệu chuẩn lại. Xem [quy tắc và bằng chứng](POST_CALIBRATION_CAPTURE.md).
 
-Kết nối/F5 không tự mở khung gán nhãn của lượt cũ. FE chỉ tự nhắc khi đã thấy lượt theo policy mới đang thu rồi lượt đó kết thúc trong lần theo dõi này. Mở lại dữ liệu cũ bằng **Gán nhãn**; lượt lịch sử chưa có bằng chứng loại hiệu chuẩn có ghi chú riêng. Poll nền không đóng biểu mẫu đang nhập. Không cần nạp firmware cho thay đổi backend/FE này.
+Kết nối/F5 không tự mở khung gán nhãn của lượt cũ. FE chỉ tự nhắc khi đã thấy lượt theo policy mới đang thu rồi backend xác nhận kết thúc do `WEAR_LOST`/`HR_EXPIRED` trong lần theo dõi này. Reset cửa sổ AI, đổi phiên hoặc khởi động lại ESP không tự bật hộp. Đã bỏ nút Gán nhãn và đường mở/đóng lượt thủ công trên Dashboard; dữ liệu cũ vẫn ở backend, không bị xóa. Poll nền không đóng biểu mẫu đang nhập. Không cần nạp firmware cho thay đổi backend/FE này.
 
 `npm run dev` chỉ chuẩn bị broker/backend và mở Dashboard. ESP không cần cắm USB để mở trang. Trên web, chọn thiết bị đã đăng ký rồi bấm **Kết nối**; trạng thái chỉ chuyển thành **Đã kết nối** sau khi Dashboard nhận telemetry DEVICE mới của đúng thiết bị. Nếu quá15giây chưa có gói, trang báo nguyên nhân cần kiểm tra và cho phép thử lại.
 
-**Ngắt kết nối** dừng riêng luồng theo dõi của trang này. Nó không gửi lệnh tới ESP, không ngắt Wi-Fi/MQTT và không dừng phiên tự động trên backend. Phiên vẫn được backend tạo/tiếp tục khi ESP đồng bộ như trước.
+**Ngắt kết nối** đóng luồng theo dõi và xóa số đo/dự đoán cũ trên trang. Khi bấm **Kết nối** lần tiếp theo, Dashboard yêu cầu ESP bắt đầu lượt đo mới, chờ ACK kèm `measurement_id` mới rồi mới nhận dữ liệu. Lượt này phải hiệu chuẩn lại đủ60giây đầu; cổng gán nhãn cũng bắt đầu lại. Wi-Fi/MQTT và phiên truyền dữ liệu không bị ngắt. WebSocket tự nối lại do mạng trong cùng lần theo dõi giữ lượt đang đo, không gửi reset lặp.
+
+Firmware0.5.4 đồng bộ hạn giữ HR15s và GRACE5,2s ở cả lúc hiệu chuẩn và khi đã có dự đoán. Hết hạn HR sau khi đã nhận nhịp mới bắt đầu GRACE; mất tiếp xúc thì GRACE bắt đầu ngay theo cảm biến. Trước nhịp đầu tiên, thiết bị chờ tìm nhịp. Countdown lấy từ ESP, không bắt đầu lại theo mỗi gói MQTT/WS.
 
 `npm run dev` không build hoặc nạp firmware. Khi đổi Wi-Fi, broker host/credential hoặc cần cập nhật firmware, cắm cáp USB truyền dữ liệu và chạy `npm run device:flash` ở thư mục gốc. Lệnh này đồng bộ cấu hình local, build firmware `esp32s3_supermini` và nạp đúng ESP32-S3 đang cắm. Mở web hằng ngày không cần USB.
 

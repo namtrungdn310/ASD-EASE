@@ -32,6 +32,7 @@ services:
       - backend-storage:/app/storage
       - ./ai/data/collected:/app/storage/collected
       - ${MQTT_LOCAL_DIR:-./infra/mosquitto/local}:/app/local:ro
+      - ./infra/pwa/local/push:/app/pwa-push:ro
     depends_on:
       broker:
         condition: service_healthy

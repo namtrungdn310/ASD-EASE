@@ -187,6 +187,12 @@ def prepare(root=ROOT, *, addresses=None, primary_addresses=None, provisioner=pr
         header.write_text(updated, encoding='utf-8', newline='\n')
     lan_hosts = list(dict.fromkeys([host, *(ip for ip in addresses if usable_ip(ip))]))
     origins = ','.join(['http://localhost:5173', 'http://127.0.0.1:5173', *(f'http://{ip}:5173' for ip in lan_hosts)])
+    pwa_file = root / 'infra/pwa/local/settings.json'
+    if pwa_file.is_file():
+        from pwa_config import managed_origins
+        pwa = json.loads(pwa_file.read_text(encoding='utf-8'))
+        for origin in managed_origins(pwa, lan_hosts):
+            origins += ',' + origin
     write_env(directory / 'backend.env', {'CORS_ORIGINS': origins,
         'AUTO_SESSION_ENABLED': 'true', 'AUTO_SESSION_DEVICE_ID': device_id})
     relative = './' + directory.relative_to(root).as_posix()
