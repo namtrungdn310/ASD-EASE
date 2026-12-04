@@ -189,13 +189,14 @@ class MQTTRuntime:
         return True
 
     @reset_serialized
-    def request_ai_reset(self, identity, reset_kind='SAME_SUBJECT', subject_id=None):
+    def request_ai_reset(self, identity, reset_kind='SAME_SUBJECT', subject_id=None, restart_capture=False, monitoring_id=None):
         live = self.is_live(identity.device_id)
         if not live:
             return False
         existing=self.ai_resets.get(identity.device_id)
         if existing and existing['status']=='PENDING' and time.monotonic()<existing['_deadline']:
-            if existing.get('reset_kind','SAME_SUBJECT')!=reset_kind or existing.get('subject_id')!=subject_id:
+            if (existing.get('reset_kind','SAME_SUBJECT')!=reset_kind or existing.get('subject_id')!=subject_id
+                    or existing.get('restart_capture',False)!=restart_capture or existing.get('monitoring_id')!=monitoring_id):
                 raise HTTPException(409,'AI_RESET_BUSY')
             return self.ai_reset_status(identity.device_id,existing['command_id'])
         payload = {
@@ -206,10 +207,11 @@ class MQTTRuntime:
             "boot_id":live.boot_id,"connection_id":live.connection_id,"request_id":live.request_id,
             "command_id":uuid4().hex,"expires_in_ms":30000,
         }
-        if reset_kind=='NEW_SUBJECT':
-            if not subject_id:raise HTTPException(422,'SUBJECT_ID_REQUIRED')
+        if reset_kind=='NEW_SUBJECT' or restart_capture:
+            if reset_kind=='NEW_SUBJECT' and not subject_id:raise HTTPException(422,'SUBJECT_ID_REQUIRED')
             payload.update(control_version='1.1',reset_kind=reset_kind)
-        operation={**payload,'subject_id':subject_id,'status':'PENDING','_deadline':live.synced_at+30,
+        operation={**payload,'subject_id':subject_id,'restart_capture':restart_capture,'monitoring_id':monitoring_id,
+                   'status':'PENDING','_deadline':live.synced_at+30,
                    'expires_at_epoch':time.time()+max(0,live.synced_at+30-time.monotonic())}
         if payload['control_version']=='1.1':
             from app.services.measurement_operations import prepare_reset

@@ -6,6 +6,41 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.db.models import Event, TelemetryHistory
+from app.schemas.inference import InferenceExplanation
+
+
+def inference_reason(metadata):
+    """Chỉ diễn giải đóng góp được lưu cùng lần suy luận; không đoán từ biểu đồ."""
+    if not isinstance(metadata, dict):
+        return None
+    if metadata.get('explanation') is not None:
+        try:
+            explanation = InferenceExplanation.model_validate(metadata['explanation'])
+            probability = metadata.get('raw_probability')
+            if (metadata.get('feature_version') != 'shared-stress-1hz-v1' or
+                    not isinstance(probability, (int, float)) or isinstance(probability, bool) or
+                    not 0 <= probability <= 1 or abs(explanation.probability() - probability) > .0001):
+                return None
+            contributions = sorted([
+                (explanation.hr, 'nhóm nhịp tim'), (explanation.gsr, 'nhóm điện da'),
+                (explanation.motion, 'nhóm gia tốc'),
+                (explanation.availability, 'độ phủ và điền bù dữ liệu'),
+            ], key=lambda item: item[0], reverse=True)
+            strongest = contributions[0][0]
+            positive = [label for effect, label in contributions
+                        if effect > .000001 and effect >= strongest * .2][:2]
+            if positive:
+                return 'Đóng góp tăng điểm: ' + ' và '.join(positive) + '.'
+            return 'Điểm dự đoán không tăng từ các nhóm đặc trưng.'
+        except (ValueError, TypeError):
+            return None
+    # Các mã PARTIAL/MULTISENSOR chỉ mô tả dữ liệu, không giải thích cảnh báo.
+    if metadata.get('feature_version') != 'edge-features-v1':
+        return None
+    return {
+        'REPEATED_IMPACT': 'Ghi nhận chuyển động lặp lại.',
+        'QUIET_HAND_GUARD': 'Đã áp dụng điều chỉnh khi tay ít chuyển động.',
+    }.get(metadata.get('reason_code'))
 
 
 def utc(value):
@@ -30,6 +65,7 @@ def event_history(db, device_id, event_id):
         return result
     metadata=json.loads(snapshot.payload_json).get('inference')
     if metadata:
+        result['reason'] = inference_reason(metadata)
         result['inference_id']=f"{snapshot.boot_id}:{metadata['sequence']}"
         result['inference_metadata']=metadata
         life=metadata.get('lifecycle')

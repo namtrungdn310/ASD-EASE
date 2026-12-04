@@ -2,7 +2,7 @@
 import json
 from typing import Literal
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.core.security import operator_auth
@@ -50,6 +50,26 @@ class CaptureLabel(BaseModel):
     context: Literal["rest", "active", "stress_mild", "stress_high"]
     label: StrictInt = Field(ge=0,le=1)
     intervals: list[LabelInterval] | None=Field(default=None,min_length=1,max_length=100)
+    subject_group_id: str | None=Field(default=None,min_length=1,max_length=64)
+    create_subject: StrictBool=False
+
+
+class SchoolGroup(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    name: str = Field(min_length=2, max_length=80)
+
+
+@router.get('/dataset/subjects')
+def subjects(db: Session = Depends(get_db)):
+    from app.services.subject_catalog import catalog
+    return catalog(db)
+
+
+@router.post('/dataset/subject-groups')
+def create_school(body: SchoolGroup, db: Session = Depends(get_db)):
+    from app.services.subject_catalog import add_school
+    with write_transaction(db):
+        return add_school(db, body.name)
 
 @router.get("/dataset/captures/summary")
 def summary(db: Session = Depends(get_db)):
@@ -96,6 +116,9 @@ def close(capture_id: str, db: Session = Depends(get_db)):
 def label(capture_id: str, body: CaptureLabel, db: Session = Depends(get_db)):
     with write_transaction(db):
         run = get_run(db, capture_id)
+        if body.create_subject:
+            from app.services.subject_catalog import register_subject
+            register_subject(db, body.subject_group_id, body.subject_id, capture_id)
         result = label_run(db, run, body.subject_id, body.label, body.context)
         if body.intervals:
             db.flush()  # autoflush=False: the initial annotation must be visible to revision validation.

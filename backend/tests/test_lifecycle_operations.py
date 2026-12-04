@@ -55,6 +55,72 @@ def test_wearer_operation_is_ack_bound_and_does_not_reclose_new_run(client,monke
     with SessionLocal() as db:assert db.query(CaptureRun).filter(CaptureRun.state=='OPEN').count()==1
 
 
+def test_manual_reconnection_requires_new_ack_and_full_initial_calibration(client,monkeypatch):
+    runtime=app.state.mqtt
+    synchronize_device(runtime)
+    monkeypatch.setattr(runtime,'publish',lambda *args:True)
+    def ingest(at,measurement='1',state='READY'):
+        value=frame(at,measurement=measurement,state=state)|{'device_id':'ESP-001'}
+        value['inference']['lifecycle']['reset_reason']='OPERATOR'
+        with SessionLocal() as db:
+            persist_telemetry(db,InboundTelemetry.model_validate(value).telemetry(),boot_id='BOOT-UNIT',connection_id='CONN-UNIT')
+    ingest(70000)
+    url='/api/v1/devices/ESP-001/ai-reset'
+    body={'restart_capture':True,'monitoring_id':'connection-1'}
+    response=client.post(url,headers=OP_HEADERS,json=body)
+    assert response.status_code==200,response.text
+    assert client.post(url,headers=OP_HEADERS,json=body).json()['command_id']==response.json()['command_id']
+    assert client.post(url,headers=OP_HEADERS,json=body|{'monitoring_id':'connection-2'}).status_code==409
+    ingest(71000)  # Old READY packets continue while the command travels to ESP.
+    with SessionLocal() as db:
+        gate=read_record(db,'capture_calibration_gate','ESP-001')
+        assert gate['initial_complete'] is False
+        assert db.query(CaptureRun).filter(CaptureRun.state=='OPEN').count()==0
+        assert json.loads(db.query(CaptureRun).one().metadata_json)['completion_reason']=='MONITOR_RESTART'
+    pending=runtime.ai_resets['ESP-001']
+    ack=AiResetAck.model_validate({k:pending[k] for k in ('control_version','device_id','data_origin','boot_id','connection_id','request_id','command_id','reset_kind')}|
+        {'message_type':'AI_RESET_ACK','result':'APPLIED','measurement_id':'2'})
+    runtime.ai_reset_ack(app.state.registry.identity('ESP-001','DEVICE'),ack)
+    ingest(72000)  # Late old packet after ACK must not open the gate either.
+    ingest(73000,measurement='2',state='WAITING')
+    warming=frame(113000,measurement='2',state='WARMING')|{'device_id':'ESP-001'}
+    warming['prediction']['state']='CALIBRATING'
+    warming['inference']['lifecycle'].update(window_seconds=40,next_inference_ms=20000,reset_reason='OPERATOR')
+    with SessionLocal() as db:
+        persist_telemetry(db,InboundTelemetry.model_validate(warming).telemetry(),boot_id='BOOT-UNIT',connection_id='CONN-UNIT')
+        assert read_record(db,'capture_calibration_gate','ESP-001')['initial_complete'] is False
+        assert db.query(CaptureRun).filter(CaptureRun.state=='OPEN').count()==0
+    ingest(133000,measurement='2')
+    with SessionLocal() as db:
+        assert read_record(db,'capture_calibration_gate','ESP-001')['initial_complete'] is True
+        assert db.query(CaptureRun).filter(CaptureRun.state=='OPEN').count()==1
+        assert not read_record(db,'wearer_binding','ESP-001',{})
+    status=client.get(url+'/'+pending['command_id'],headers=OP_HEADERS).json()
+    assert status['measurement_id']=='2' and status['status']=='APPLIED'
+
+
+@pytest.mark.parametrize('terminal',['DISPATCH_FAILED','TIMED_OUT'])
+def test_failed_monitoring_reset_cannot_reuse_old_ready_measurement(client,monkeypatch,terminal):
+    runtime=app.state.mqtt
+    synchronize_device(runtime)
+    monkeypatch.setattr(runtime,'publish',lambda *args:terminal!='DISPATCH_FAILED')
+    def ingest(at):
+        with SessionLocal() as db:
+            p=InboundTelemetry.model_validate(frame(at)|{'device_id':'ESP-001'}).telemetry()
+            persist_telemetry(db,p,boot_id='BOOT-UNIT',connection_id='CONN-UNIT')
+    ingest(70000)
+    runtime.request_ai_reset(app.state.registry.identity('ESP-001','DEVICE'),restart_capture=True,monitoring_id='attempt')
+    operation=runtime.ai_resets['ESP-001']
+    if terminal=='TIMED_OUT':
+        operation['_deadline']=0
+        runtime.ai_reset_status('ESP-001',operation['command_id'])
+    ingest(71000)
+    with SessionLocal() as db:
+        assert read_record(db,'measurement_operation','ESP-001')['status']==terminal
+        assert read_record(db,'capture_calibration_gate','ESP-001')['initial_complete'] is False
+        assert db.query(CaptureRun).filter(CaptureRun.state=='OPEN').count()==0
+
+
 def test_initial_intervals_are_atomic_idempotent_and_exclude_cross_label_windows(client):
     with SessionLocal() as db:
         for i in range(130):store(db,i*1000)

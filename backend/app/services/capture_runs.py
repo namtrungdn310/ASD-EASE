@@ -25,8 +25,9 @@ def observe_capture(db, snapshot, telemetry):
     life=getattr(getattr(telemetry,'inference',None),'lifecycle',None)
     operation=read_record(db,'measurement_operation',snapshot.device_id,{}) if life and life.version==3 else {}
     if (operation.get('status')=='PENDING' and operation.get('expires_at_epoch',0)>time.time() and
-        operation.get('reset_kind')=='NEW_SUBJECT' and
-        operation.get('boot_id')==snapshot.boot_id and life.measurement_id!=operation.get('previous_measurement_id')):
+        (operation.get('reset_kind')=='NEW_SUBJECT' or operation.get('restart_capture')) and
+        operation.get('boot_id')==snapshot.boot_id and
+        (operation.get('restart_capture') or life.measurement_id!=operation.get('previous_measurement_id'))):
         for run in runs:run.state='READY'
         return  # History remains durable; bind a new capture only after the wearer's ACK transaction.
     active = None
@@ -35,6 +36,16 @@ def observe_capture(db, snapshot, telemetry):
         if (run.stream_key != snapshot.stream_key or metadata.get('capture_policy') != CAPTURE_POLICY
                 or metadata.get('wear_episode_id') != gate['episode_id']):
             run.state = "READY"
+            # READY alone may also mean reboot, reset, or a stream change.
+            # Only the firmware's expired grace boundary may open the label UI.
+            same_device_boot = (metadata.get('boot_id') == snapshot.boot_id
+                                and metadata.get('firmware_version') == snapshot.firmware_version
+                                and metadata.get('model_version') == snapshot.model_version)
+            grace_expired = (life and life.version == 3 and same_device_boot
+                             and metadata.get('measurement_id') != life.measurement_id
+                             and life.reset_reason in {'WEAR_LOST', 'HR_EXPIRED'})
+            metadata['completion_reason'] = life.reset_reason if grace_expired else 'STREAM_CHANGED'
+            run.metadata_json = json.dumps(metadata)
         else:
             active = run
     if not gate['initial_complete'] or not sample_is_eligible(telemetry):

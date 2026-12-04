@@ -10,6 +10,15 @@
       "raw_probability": 0.0032,
       "calibrated_probability": null,
       "reason_code": "NONE",
+      "explanation": {
+        "version": 1,
+        "method": "lr-logit-v1",
+        "bias": -0.945402726,
+        "hr": -1.923085747,
+        "gsr": -1.469403385,
+        "motion": 0.399926189,
+        "availability": -1.803544488
+      },
       "lifecycle": {
         "version": 3,
         "window_seconds": 60,

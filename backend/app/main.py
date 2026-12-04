@@ -13,6 +13,9 @@ from app.db.migrations import upgrade
 from app.core.security import Registry
 from app.services.mqtt_runtime import MQTTRuntime
 from app.api.v1 import teacher_auth
+from app.api.v1 import web_push
+from app.api.v1 import teacher_telemetry
+from app.services.web_push import WebPushService
 from pathlib import Path
 import logging
 
@@ -36,6 +39,10 @@ async def lifespan(application: FastAPI):
     runtime = MQTTRuntime(settings, application.state.registry, SessionLocal)
     from app.services.teacher_alert_service import teacher_alert_manager
     teacher_alert_manager.bind_storage(SessionLocal)
+    push_service = WebPushService(settings, SessionLocal)
+    application.state.web_push = push_service
+    teacher_alert_manager.bind_web_push(push_service)
+    push_service.start()
     teacher_alert_manager.start()
     application.state.mqtt = runtime
     try:
@@ -48,6 +55,7 @@ async def lifespan(application: FastAPI):
             try:
                 await teacher_alert_manager.shutdown()
             finally:
+                await push_service.shutdown()
                 try:
                     await websocket.manager.shutdown()
                 finally:
@@ -66,3 +74,5 @@ app.add_middleware(
 for router in (health.router, auth.router, alerts.router, dataset_capture.router, device_control.router, telemetry.router, raw_data.router, devices.router, sessions.router, annotations.router, events.router, websocket.router):
     app.include_router(router, prefix="/api/v1")
 app.include_router(teacher_auth.router, prefix="/api/v1")
+app.include_router(web_push.router, prefix="/api/v1")
+app.include_router(teacher_telemetry.router, prefix="/api/v1")

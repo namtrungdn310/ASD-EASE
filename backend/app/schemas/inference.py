@@ -1,6 +1,7 @@
 """Metadata suy luận 1.3: đồng hồ boot độc lập với epoch phiên thu."""
 from typing import Annotated, Literal
-from pydantic import Field, StrictFloat, StrictInt, model_validator
+import math
+from pydantic import Field, StrictFloat, StrictInt, model_serializer, model_validator
 from app.schemas.control import WireModel, Counter, Identifier
 Unit = Annotated[StrictInt | StrictFloat, Field(ge=0,le=1)]
 
@@ -44,6 +45,24 @@ class AiLifecycleV3(AiLifecycleV2):
             raise ValueError('WAITING_WITH_ACTIVE_WINDOW')
         return self
 
+LogitTerm = Annotated[StrictInt | StrictFloat, Field(ge=-1e6, le=1e6)]
+
+
+class InferenceExplanation(WireModel):
+    """Đóng góp tuyến tính so với mốc chuẩn hóa của tập train, không phải tỷ lệ %."""
+    version: Annotated[StrictInt, Field(ge=1, le=1)]
+    method: Literal['lr-logit-v1']
+    bias: LogitTerm
+    hr: LogitTerm
+    gsr: LogitTerm
+    motion: LogitTerm
+    availability: LogitTerm
+
+    def probability(self):
+        z = self.bias + self.hr + self.gsr + self.motion + self.availability
+        return 1 / (1 + math.exp(-z)) if z >= 0 else math.exp(z) / (1 + math.exp(z))
+
+
 class InferenceMetadata(WireModel):
     sequence: Counter
     evaluated_at_boot_ms: Counter
@@ -53,10 +72,22 @@ class InferenceMetadata(WireModel):
     raw_probability: Unit | None
     calibrated_probability: Unit | None
     reason_code: Literal['NONE','INSUFFICIENT_HR','REPEATED_IMPACT','QUIET_HAND_GUARD','MULTISENSOR_EVIDENCE','PARTIAL_EVIDENCE']
+    explanation: InferenceExplanation | None = None
     lifecycle: Annotated[AiLifecycle | AiLifecycleV2 | AiLifecycleV3, Field(discriminator='version')] | None = None
+
+    @model_serializer(mode='wrap')
+    def serialize_optional_explanation(self, handler):
+        value = handler(self)
+        if self.explanation is None:
+            value.pop('explanation', None)
+        return value
 
     @model_validator(mode='after')
     def version_pair(self):
+        if self.explanation is not None and (self.feature_version != 'shared-stress-1hz-v1' or
+                self.sequence == 0 or self.raw_probability is None or
+                abs(self.explanation.probability() - self.raw_probability) > .0001):
+            raise ValueError('INFERENCE_EXPLANATION_MISMATCH')
         expected={'edge-features-v1':{'edge-policy-v1'},'shared-stress-1hz-v1':{'shared-model-v1','shared-alert-v2'}}
         if self.policy_version not in expected[self.feature_version]:
             raise ValueError('INFERENCE_VERSION_PAIR_MISMATCH')

@@ -7,6 +7,7 @@ from app.schemas.ingestion import InboundTelemetry
 from app.services.telemetry_service import persist_telemetry
 from conftest import OP_HEADERS
 from test_telemetry import payload
+from app.services.ai_report_service import inference_reason
 
 
 def store(db, timestamp_ms, *, device="ESP-001", boot="BOOT-A", session="S-A", origin="DEVICE",
@@ -18,6 +19,52 @@ def store(db, timestamp_ms, *, device="ESP-001", boot="BOOT-A", session="S-A", o
                       boot_id=boot, connection_id="CONN-A")
     db.flush()
     return db.query(Event).order_by(Event.id.desc()).first()
+
+
+def test_reason_reads_last_saved_snapshot_even_for_an_existing_index(client):
+    import json
+    import math
+    with SessionLocal() as db:
+        first = store(db, 1000, probability=.99)
+        last = store(db, 2000, probability=.82)
+        first_id, last_id = first.id, last.id
+        db.commit()
+    url = '/api/v1/reports/ai?device_id=ESP-001'
+    assert client.get(url, headers=OP_HEADERS).json()['items'][0]['reason'] is None
+    # The projection already exists. Reasons must also work without rebuilding it.
+    with SessionLocal() as db:
+        for event_id, code in [(first_id, 'REPEATED_IMPACT'), (last_id, 'MULTISENSOR_EVIDENCE')]:
+            snapshot = db.get(TelemetryHistory, db.get(Event, event_id).snapshot_id)
+            data = json.loads(snapshot.payload_json)
+            probability = .99 if event_id == first_id else .82
+            data['inference'] = dict(sequence=1, evaluated_at_boot_ms=1000, nominal_window_ms=60000,
+                feature_version='shared-stress-1hz-v1', policy_version='shared-model-v1',
+                raw_probability=probability, calibrated_probability=None, reason_code=code)
+            data['inference']['explanation'] = dict(version=1, method='lr-logit-v1',
+                bias=math.log(probability/(1-probability))-3.5, hr=3., gsr=-1., motion=1.5, availability=0.)
+            if event_id == last_id:
+                data['inference']['explanation'].update(hr=-1., gsr=3., motion=1.5)
+            snapshot.payload_json = json.dumps(data)
+        saved = snapshot.payload_json
+        snapshot_id = snapshot.id
+        db.commit()
+    row = client.get(url, headers=OP_HEADERS).json()['items'][0]
+    assert row['reason_event_id'] == first_id and row['reason_timestamp_ms'] == 1000
+    detail = client.get(f'/api/v1/reports/ai/{row["reason_event_id"]}/history?device_id=ESP-001', headers=OP_HEADERS).json()
+    assert row['reason'] == detail['reason'] == 'Đóng góp tăng điểm: nhóm nhịp tim và nhóm gia tốc.'
+    assert row['record_count'] == 2 and row['probability'] == .99
+    last_detail = client.get(f'/api/v1/reports/ai/{last_id}/history?device_id=ESP-001', headers=OP_HEADERS).json()
+    assert last_detail['reason'] != row['reason'], 'Do not explain the peak with a later, lower result'
+    with SessionLocal() as db:
+        assert db.get(TelemetryHistory, snapshot_id).payload_json == saved
+
+
+def test_missing_reason_is_not_inferred_from_probability_or_sensor_values():
+    for metadata in [None, {}, {'reason_code': 'NONE'}, {'reason_code': 'UNKNOWN'},
+                     {'feature_version': 'shared-stress-1hz-v1', 'reason_code': 'MULTISENSOR_EVIDENCE'},
+                     {'raw_probability': .99, 'hr_bpm': 120}]:
+        assert inference_reason(metadata) is None
+    assert inference_reason({'reason_code': 'PARTIAL_EVIDENCE'}) is None
 
 
 def test_ai_reports_filter_before_limit_and_return_probability(client):
@@ -74,14 +121,23 @@ def test_ai_report_paginates_groups_beyond_100_raw_records(client):
     assert client.get("/api/v1/reports/ai?device_id=ESP-001").status_code == 401
 
 
-def test_clear_ai_reports_removes_events_for_device(client):
+def clear_period(client, device, kind, period, snapshot=None):
+    params = dict(device_id=device, period_kind=kind, period=period)
+    snapshot = snapshot or client.get('/api/v1/reports/ai', params=params, headers=OP_HEADERS).json()
+    return client.delete('/api/v1/reports/ai', params=params | {
+        'through_event_id': snapshot['through_event_id'], 'expected_count': snapshot['total'],
+        'scope_revision': snapshot['scope_revision']}, headers=OP_HEADERS)
+
+
+def test_clear_ai_reports_removes_only_selected_day_for_device(client):
+    base = datetime(2026, 12, 3, 3, tzinfo=timezone.utc)
     with SessionLocal() as db:
-        db.add(Event(device_id="ESP-001", state="ATTENTION", probability=.8, timestamp_ms=1000))
-        db.add(Event(device_id="ESP-002", state="ATTENTION", probability=.8, timestamp_ms=1000))
+        db.add(Event(device_id="ESP-001", state="ATTENTION", probability=.8, timestamp_ms=1000, created_at=base))
+        db.add(Event(device_id="ESP-002", state="ATTENTION", probability=.8, timestamp_ms=1000, created_at=base))
         db.commit()
-    res = client.delete("/api/v1/reports/ai?device_id=ESP-001", headers=OP_HEADERS)
+    res = clear_period(client, 'ESP-001', 'day', '2026-12-03')
     assert res.status_code == 200
-    assert res.json() == {"ok": True}
+    assert res.json() == {"ok": True, 'deleted_reports': 1, 'deleted_packets': 1}
     res1 = client.get("/api/v1/reports/ai?device_id=ESP-001", headers=OP_HEADERS)
     assert res1.json()["total"] == 0
     res2 = client.get("/api/v1/reports/ai?device_id=ESP-002", headers=OP_HEADERS)
@@ -164,7 +220,8 @@ def test_ingestion_duplicate_is_one_snapshot_and_report_clear_does_not_touch_oth
         assert db.query(TelemetryHistory).count() == 1
         store(db, 5000, device="ESP-OTHER")
         db.commit()
-    assert client.delete("/api/v1/reports/ai?device_id=SIM-001", headers=OP_HEADERS).status_code == 200
+    day = datetime.now(timezone(timedelta(hours=7))).date().isoformat()
+    assert clear_period(client, 'SIM-001', 'day', day).status_code == 200
     with SessionLocal() as db:
         # Clearing the report view preserves all observations and capture sources.
         assert {r.device_id for r in db.query(TelemetryHistory).all()} == {"SIM-001", "ESP-OTHER"}

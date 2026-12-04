@@ -6,6 +6,131 @@ from app.schemas.ingestion import InboundTelemetry
 from app.services.teacher_alert_service import TeacherAlertManager
 
 
+def test_alert_peak_is_live_scoped_durable_and_does_not_undo_ack(tmp_path):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app.db.database import Base
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'peak.db'}")
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine)
+    manager = TeacherAlertManager(config_path=tmp_path/'unused.json')
+    manager.bind_storage(factory)
+    delivered = []
+    manager._schedule_telegram = lambda item: delivered.append(item.alert_id)
+
+    async def observe(at, seq, probability=.92, **kwargs):
+        return await manager.observe_telemetry(
+            InboundTelemetry.model_validate(frame(at, seq, probability=probability, **kwargs)).telemetry(), boot_id='BOOT')
+
+    async def scenario():
+        for at in range(70000, 81000, 1000):
+            await observe(at, 1 if at < 80000 else 2)
+        alert = manager.status_snapshot('UNIT-DEVICE')['tracker']['active_alert']
+        alert_id, triggered = alert['alert_id'], alert['triggered_at']
+        delivery_count = len(delivered)
+        assert delivery_count > 0
+        for at in range(81000, 90000, 1000):
+            await observe(at, 2)
+        assert await observe(90000, 3, .98) is None
+        peak = manager.status_snapshot('UNIT-DEVICE')['tracker']['active_alert']
+        assert peak['alert_id'] == alert_id and peak['triggered_at'] == triggered
+        assert peak['probability'] == .92 and peak['peak_probability'] == .98
+        assert peak['peak_timestamp_ms'] == 90000 and peak['peak_at'] != triggered
+        manager.acknowledge_alert(alert_id, acknowledged_by='Laptop')
+        for at in range(91000, 100000, 1000):
+            await observe(at, 3, .98)
+        await observe(100000, 4, .99)
+        acknowledged = manager.status_snapshot('UNIT-DEVICE')['tracker']['active_alert']
+        assert acknowledged['acknowledged'] and acknowledged['acknowledged_by'] == 'Laptop'
+        assert acknowledged['peak_probability'] == .99
+        peak_at = acknowledged['peak_at']
+        # Grace retains old probabilities; even an apparently higher one is not a new peak.
+        await observe(101000, 4, 1, state='GRACE', grace=4000)
+        assert manager.status_snapshot('UNIT-DEVICE')['tracker']['active_alert']['peak_at'] == peak_at
+        restarted = TeacherAlertManager(config_path=tmp_path/'unused.json')
+        restarted.bind_storage(factory)
+        saved = restarted.find_alert(alert_id).to_dict()
+        assert saved['acknowledged'] and saved['peak_probability'] == .99 and saved['peak_at'] == peak_at
+        await restarted.observe_telemetry(InboundTelemetry.model_validate(frame(110000, 5, probability=1)).telemetry(), boot_id='BOOT')
+        resumed = restarted.find_alert(alert_id).to_dict()
+        assert resumed['peak_probability'] == 1 and resumed['acknowledged']
+        assert resumed['triggered_at'] == triggered
+        # A different measurement must not overwrite the old peak or revive its ACK.
+        await restarted.observe_telemetry(InboundTelemetry.model_validate(frame(111000, 5, probability=1, measurement='NEXT')).telemetry(), boot_id='BOOT')
+        assert restarted.find_alert(alert_id).peak_probability == 1
+        assert len(delivered) == delivery_count  # Peak updates never schedule another delivery.
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        engine.dispose()
+
+
+def test_legacy_alert_peak_falls_back_without_fabricating_a_new_time():
+    from app.services.teacher_alert_service import TeacherAlertItem
+    item = TeacherAlertItem('OLD', 'DEV', None, 'LIVE_AI', '2026-12-05T00:00:00Z', 10000,
+        .95, 10, None, None, None)
+    assert item.to_dict()['peak_probability'] == .95
+    assert item.to_dict()['peak_at'] == item.triggered_at
+
+
+def test_pending_support_survives_grace_new_measurement_restart_and_ack_storage_failure(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app.db.database import Base
+    from app.services import teacher_alert_service as service
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'pending.db'}")
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine)
+    manager = TeacherAlertManager(config_path=tmp_path / 'unused.json')
+    manager.bind_storage(factory)
+    manager._schedule_telegram = lambda item: None
+
+    async def scenario():
+        for at in range(70000, 81000, 1000):
+            await manager.observe_telemetry(InboundTelemetry.model_validate(
+                frame(at, 1 if at < 80000 else 2)).telemetry(), boot_id='BOOT')
+        pending = manager.status_snapshot('UNIT-DEVICE')['pending_alert']
+        assert pending is not None and not pending['acknowledged']
+        alert_id = pending['alert_id']
+        for payload in [frame(81000, 2, state='GRACE', grace=5000),
+                        frame(87000, 2, state='WAITING'),
+                        frame(88000, 2, state='WARMING', measurement='NEXT')]:
+            await manager.observe_telemetry(InboundTelemetry.model_validate(payload).telemetry(), boot_id='BOOT')
+            assert manager.status_snapshot('UNIT-DEVICE')['pending_alert']['alert_id'] == alert_id
+        # A capped list for the feed must never erase a still-actionable support request.
+        monkeypatch.setattr(service, 'MAX_RECENT_ALERTS', 1)
+        manager._record_alert(tracker=manager._tracker('OTHER'), source='TEST', ts_ms=1, prob=.99, hold_seconds=10)
+        assert manager.status_snapshot('UNIT-DEVICE')['recent_alerts'] == []
+        assert manager.status_snapshot('OTHER')['pending_alert'] is None
+        restarted = TeacherAlertManager(config_path=tmp_path / 'unused.json')
+        restarted.bind_storage(factory)
+        assert restarted.status_snapshot('UNIT-DEVICE')['pending_alert']['alert_id'] == alert_id
+        assert restarted.status_snapshot('UNIT-DEVICE')['tracker']['high_hold_seconds'] == 0
+        commit = restarted._commit_records
+        def fail(records):
+            raise RuntimeError('simulated database unavailable')
+        monkeypatch.setattr(restarted, '_commit_records', fail)
+        with pytest.raises(RuntimeError):
+            restarted.acknowledge_alert(alert_id, acknowledged_by='Laptop')
+        assert restarted.status_snapshot('UNIT-DEVICE')['pending_alert']['acknowledged'] is False
+        monkeypatch.setattr(restarted, '_commit_records', commit)
+        acknowledged = restarted.acknowledge_alert(alert_id, acknowledged_by='Mobile')
+        assert acknowledged.acknowledged and acknowledged.acknowledged_by == 'Mobile'
+        assert restarted.status_snapshot('UNIT-DEVICE')['pending_alert'] is None
+        after_ack = TeacherAlertManager(config_path=tmp_path / 'unused.json')
+        after_ack.bind_storage(factory)
+        assert after_ack.status_snapshot('UNIT-DEVICE')['pending_alert'] is None
+        assert after_ack.find_alert(alert_id).acknowledged
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        engine.dispose()
+
+
 def frame(at=70000,sequence=1,*,probability=.92,tier='HIGH',measurement='1',state='READY',grace=0):
     active=state in {'READY','GRACE'}
     evaluation=70000+(sequence-1)*10000 if active else 0
@@ -50,6 +175,33 @@ def test_two_actual_inferences_not_repeated_telemetry(tmp_path):
         assert await observe(frame(82000,2,probability=.87)) is None
         await observe(frame(83000,2,state='WAITING'))
         assert not alert.student_calmed
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('second_arrival', [80005, 80020])
+def test_ten_second_windows_do_not_wait_an_extra_inference_due_to_scheduler_jitter(tmp_path, second_arrival):
+    manager = TeacherAlertManager(config_path=tmp_path/'unused.json')
+    manager._schedule_telegram = lambda item: None
+
+    async def observe(at, sequence):
+        payload = frame(at, sequence)
+        # Window ends are exactly 10 s apart. Compute scheduling varies by 3 ms.
+        payload['inference']['evaluated_at_boot_ms'] = 70007 if sequence == 1 else 80004
+        return await manager.observe_telemetry(InboundTelemetry.model_validate(payload).telemetry(), boot_id='BOOT')
+
+    async def scenario():
+        for at in range(71000, 80000, 1000):
+            assert await observe(at, 1) is None
+        assert await observe(79999, 1) is None
+        assert manager.status_snapshot('UNIT-DEVICE')['tracker']['high_hold_seconds'] < 10
+        alert = await observe(second_arrival, 2)
+        if second_arrival < 80007:
+            assert alert is None  # Never alert before the actual 10 s hold.
+            alert = await observe(81000, 2)  # Same completed result, not a third inference.
+        assert alert is not None
+        assert manager.status_snapshot('UNIT-DEVICE')['tracker']['confirmed_high_results'] == 2
+        assert await observe(82000, 2) is None
+
     asyncio.run(scenario())
 
 

@@ -48,6 +48,7 @@ def test_completed_initial_gate_survives_operator_reset_and_backend_restart(clie
         sample(db,64000,'WARMING',2,'2','OPERATOR');db.commit()
         runs=db.query(CaptureRun).order_by(CaptureRun.id).all()
         assert [r.state for r in runs]==['READY','OPEN']
+        assert json.loads(runs[0].metadata_json)['completion_reason']=='STREAM_CHANGED'
         assert [r.sample_count for r in runs]==[2,2]
         assert [s['timestamp_ms'] for s in run_samples(db,runs[1])]==[63000,64000]
         assert json.loads(runs[0].metadata_json)['wear_episode_id']==json.loads(runs[1].metadata_json)['wear_episode_id']
@@ -60,9 +61,11 @@ def test_grace_pauses_samples_recovery_keeps_run_and_expiry_finishes_it(client):
         sample(db,66000,'GRACE')
         run=db.query(CaptureRun).one()
         assert run.state=='OPEN' and run.sample_count==2
+        assert 'completion_reason' not in json.loads(run.metadata_json)
         assert [s['timestamp_ms'] for s in run_samples(db,run)]==[60000,65000]
         sample(db,71200,'WAITING',0,'2','WEAR_LOST');db.commit()
         assert run.state=='READY' and run.ended_ms==65000
+        assert json.loads(run.metadata_json)['completion_reason']=='WEAR_LOST'
         assert db.query(TelemetryHistory).count()==5
         sample(db,72000,'WARMING',1,'2','WEAR_LOST');assert db.query(CaptureRun).count()==1
         sample(db,132000,measurement='2',reason='WEAR_LOST');db.commit()
@@ -84,6 +87,7 @@ def test_new_boot_or_model_does_not_reuse_the_previous_gate(client):
         sample(db,60000)
         sample(db,1000,'WARMING',1,boot='BOOT-B');assert db.query(CaptureRun).count()==1
         assert db.query(CaptureRun).one().state=='READY'
+        assert json.loads(db.query(CaptureRun).one().metadata_json)['completion_reason']=='STREAM_CHANGED'
         sample(db,61000,boot='BOOT-B')
         sample(db,62000,'WARMING',1,boot='BOOT-B',model='NEW-MODEL')
         assert db.query(CaptureRun).filter(CaptureRun.state=='OPEN').count()==0
@@ -123,3 +127,24 @@ def test_legacy_calibrating_after_no_contact_still_finishes_after_grace(client):
         assert run.state=='READY' and run.sample_count==1
         assert [s['timestamp_ms'] for s in run_samples(db,run)]==[60000]
         assert db.query(TelemetryHistory).count()==3
+
+
+def test_hr_expiry_after_grace_marks_the_finished_capture_for_labeling(client):
+    with SessionLocal() as db:
+        sample(db,60000)
+        sample(db,61000,'GRACE')
+        run=db.query(CaptureRun).one()
+        assert run.state=='OPEN'
+        sample(db,66200,'WAITING',0,'2','HR_EXPIRED');db.commit()
+        assert run.state=='READY'
+        assert json.loads(run.metadata_json)['completion_reason']=='HR_EXPIRED'
+        assert run.sample_count==1
+
+
+def test_reboot_does_not_inherit_a_stale_wear_lost_reason(client):
+    with SessionLocal() as db:
+        sample(db,60000,reason='WEAR_LOST')
+        sample(db,1000,'WAITING',0,'2','WEAR_LOST',boot='BOOT-B');db.commit()
+        run=db.query(CaptureRun).one()
+        assert run.state=='READY'
+        assert json.loads(run.metadata_json)['completion_reason']=='STREAM_CHANGED'

@@ -120,6 +120,9 @@ class TeacherAlertItem:
     model_version: str | None = None
     feature_version: str | None = None
     policy_version: str | None = None
+    peak_probability: float | None = None
+    peak_at: str | None = None
+    peak_timestamp_ms: int | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -130,6 +133,9 @@ class TeacherAlertItem:
             "triggered_at": self.triggered_at,
             "timestamp_ms": self.timestamp_ms,
             "probability": round(self.probability, 4),
+            "peak_probability": round(self.peak_probability if self.peak_probability is not None else self.probability, 4),
+            "peak_at": self.peak_at or self.triggered_at,
+            "peak_timestamp_ms": self.peak_timestamp_ms if self.peak_timestamp_ms is not None else self.timestamp_ms,
             "hold_seconds": round(self.hold_seconds, 1),
             "hr_bpm": round(self.hr_bpm, 1) if self.hr_bpm is not None else None,
             "gsr_raw": self.gsr_raw,
@@ -176,10 +182,18 @@ class DeviceAlertTracker:
     measurement_id: str | None = None
     last_inference_sequence: int = 0
     first_high_evaluated_boot_ms: int | None = None
+    first_high_window_end_boot_ms: int | None = None
+    last_high_window_end_boot_ms: int | None = None
     confirmed_high_results: int = 0
     model_version: str | None = None
     feature_version: str | None = None
     policy_version: str | None = None
+
+    def high_evidence_confirmed(self, hold_threshold_ms: int) -> bool:
+        return (self.confirmed_high_results >= 2
+                and self.first_high_window_end_boot_ms is not None
+                and self.last_high_window_end_boot_ms is not None
+                and self.last_high_window_end_boot_ms - self.first_high_window_end_boot_ms >= hold_threshold_ms)
 
     def to_dict(self, hold_threshold_ms: int, cooldown_ms: int, *, now_epoch=None, now_monotonic=None) -> dict:
         now = time.time() if now_epoch is None else now_epoch
@@ -195,7 +209,7 @@ class DeviceAlertTracker:
             "stress_tier": self.stress_tier,
             "probability": round(self.probability, 4) if self.probability is not None else None,
             "high_hold_ms": self.high_hold_ms,
-            "high_hold_seconds": round(self.high_hold_ms / 1000.0, 1),
+            "high_hold_seconds": (self.high_hold_ms // 100) / 10.0,
             "hold_threshold_ms": hold_threshold_ms,
             "hold_threshold_seconds": round(hold_threshold_ms / 1000.0, 1),
             "cooldown_seconds": round(cooldown_ms / 1000.0, 0),
@@ -211,7 +225,7 @@ class DeviceAlertTracker:
             "model_version":self.model_version,"feature_version":self.feature_version,"policy_version":self.policy_version,
             "last_inference_sequence": self.last_inference_sequence,
             "confirmed_high_results": self.confirmed_high_results,
-            "confirmation_pending": self.stress_tier == 'HIGH' and (self.confirmed_high_results < 2 or self.high_hold_ms<hold_threshold_ms),
+            "confirmation_pending": self.stress_tier == 'HIGH' and (not self.high_evidence_confirmed(hold_threshold_ms) or self.high_hold_ms<hold_threshold_ms),
             "last_seen_epoch": self.last_seen_epoch,
             "fresh": self.last_seen_monotonic is not None and 0<=monotonic-self.last_seen_monotonic<=LIVE_GAP_SECONDS,
         }
@@ -231,12 +245,14 @@ class TeacherAlertManager:
         self._config_path = config_path or Path("./storage/local/telegram-alert.json")
         self._trackers: dict[str, DeviceAlertTracker] = {}
         self._recent_alerts: list[TeacherAlertItem] = []
+        self._unacknowledged_alerts: dict[str, TeacherAlertItem] = {}
         self._telegram_loaded = False
         self._telegram_enabled = True
         self._telegram_bot_token = ""
         self._telegram_chat_id = ""
         self._background_tasks: set[asyncio.Task] = set()
         self._session_factory = None
+        self._web_push = None
         self._clock = clock or time.time
         self._monotonic=clock or time.monotonic
         self._state_lock=RLock()
@@ -278,6 +294,11 @@ class TeacherAlertManager:
                     if namespace == "teacher_alert" and previous.get("acknowledged"):
                         value = {**value, **{k: previous[k] for k in ("acknowledged", "acknowledged_at", "acknowledged_by", "note")}}
                     write_record(db, namespace, key, value)
+                    if namespace == "teacher_alert" and not previous and self._web_push is not None:
+                        self._web_push.queue_alert(db, value)
+
+    def bind_web_push(self, service):
+        self._web_push = service
 
     async def _consume(self):
         while True:
@@ -311,6 +332,7 @@ class TeacherAlertManager:
         self._session_factory = session_factory
         self._trackers.clear()
         self._recent_alerts.clear()
+        self._unacknowledged_alerts.clear()
         self._pending_records.clear()
         self._deferred_deliveries.clear()
         with session_factory() as db:
@@ -323,6 +345,8 @@ class TeacherAlertManager:
                     if item.delivery_status in {"SENDING", "QUEUED"}:
                         item.delivery_status, item.delivery_error = "UNKNOWN", "RESTART_DURING_DELIVERY"
                     items[item.alert_id] = item
+                    if item.source == 'LIVE_AI' and not item.acknowledged:
+                        self._unacknowledged_alerts[item.alert_id] = item
             self._recent_alerts = sorted(items.values(), key=lambda a: a.triggered_at, reverse=True)[:MAX_RECENT_ALERTS]
             for row in rows:
                 if row.namespace == "alert_tracker":
@@ -333,6 +357,8 @@ class TeacherAlertManager:
                     # Không tính thời gian backend ngừng hoạt động thành HIGH liên tục.
                     tracker.high_since_ms, tracker.high_hold_ms = None, 0
                     tracker.first_high_evaluated_boot_ms=None
+                    tracker.first_high_window_end_boot_ms=None
+                    tracker.last_high_window_end_boot_ms=None
                     tracker.confirmed_high_results=0
                     tracker.last_seen_monotonic=None
                     self._trackers[tracker.device_id] = tracker
@@ -373,6 +399,8 @@ class TeacherAlertManager:
 
     @serialized
     def find_alert(self, alert_id):
+        if alert_id in self._unacknowledged_alerts:
+            return self._unacknowledged_alerts[alert_id]
         for item in self._recent_alerts:
             if item.alert_id == alert_id: return item
         if self._session_factory:
@@ -465,6 +493,8 @@ class TeacherAlertManager:
         tracker.high_since_ms = None
         tracker.high_hold_ms = 0
         tracker.first_high_evaluated_boot_ms=None
+        tracker.first_high_window_end_boot_ms=None
+        tracker.last_high_window_end_boot_ms=None
         tracker.confirmed_high_results=0
         tracker.episode_triggered = False
         if tracker.active_alert and tracker.active_alert.acknowledged:
@@ -474,6 +504,7 @@ class TeacherAlertManager:
     def clear_all_for_tests(self) -> None:
         self._trackers.clear()
         self._recent_alerts.clear()
+        self._unacknowledged_alerts.clear()
 
     async def observe_telemetry(self, telemetry: Telemetry, *, boot_id=None) -> TeacherAlertItem | None:
         if self._session_factory is None:
@@ -509,6 +540,8 @@ class TeacherAlertManager:
             tracker.stress_tier = "NONE"
             tracker.episode_triggered = False
             tracker.first_high_evaluated_boot_ms=None
+            tracker.first_high_window_end_boot_ms=None
+            tracker.last_high_window_end_boot_ms=None
             tracker.confirmed_high_results=0
             if not same_scope and tracker.active_alert and tracker.active_alert.acknowledged:tracker.active_alert=None
             if not same_scope: tracker.last_inference_sequence=0
@@ -566,6 +599,8 @@ class TeacherAlertManager:
             tracker.high_since_ms = None
             tracker.high_hold_ms = 0
             tracker.first_high_evaluated_boot_ms=None
+            tracker.first_high_window_end_boot_ms=None
+            tracker.last_high_window_end_boot_ms=None
             tracker.confirmed_high_results=0
             self._persist(tracker, tracker.active_alert)
             return None
@@ -576,6 +611,8 @@ class TeacherAlertManager:
             tracker.high_hold_ms = 0
             tracker.episode_triggered = False
             tracker.first_high_evaluated_boot_ms=None
+            tracker.first_high_window_end_boot_ms=None
+            tracker.last_high_window_end_boot_ms=None
             tracker.confirmed_high_results=0
             if active_matches:
                 tracker.active_alert.current_tier = next_tier
@@ -588,11 +625,15 @@ class TeacherAlertManager:
         if modern and skipped_inference:
             tracker.high_since_ms=None
             tracker.first_high_evaluated_boot_ms=None
+            tracker.first_high_window_end_boot_ms=None
+            tracker.last_high_window_end_boot_ms=None
             tracker.confirmed_high_results=0
         if modern and (lifecycle.measurement_state!='READY' or
                 lifecycle.observed_at_boot_ms-inference.evaluated_at_boot_ms>15000):
             tracker.high_since_ms=None;tracker.high_hold_ms=0
             tracker.first_high_evaluated_boot_ms=None;tracker.confirmed_high_results=0
+            tracker.first_high_window_end_boot_ms=None
+            tracker.last_high_window_end_boot_ms=None
             self._persist(tracker,tracker.active_alert)
             return None
         if modern and tracker.first_high_evaluated_boot_ms is None and not new_inference:
@@ -605,6 +646,8 @@ class TeacherAlertManager:
             tracker.high_hold_ms = 0
             if modern:
                 tracker.first_high_evaluated_boot_ms=inference.evaluated_at_boot_ms
+                tracker.first_high_window_end_boot_ms=lifecycle.window_end_boot_ms
+                tracker.last_high_window_end_boot_ms=lifecycle.window_end_boot_ms
                 tracker.confirmed_high_results=1
                 tracker.high_since_ms=max(0,ts_ms-(lifecycle.observed_at_boot_ms-inference.evaluated_at_boot_ms))
                 tracker.high_hold_ms=max(0,ts_ms-tracker.high_since_ms)
@@ -612,13 +655,26 @@ class TeacherAlertManager:
             tracker.high_hold_ms = max(0, ts_ms - tracker.high_since_ms)
             if modern and new_inference:
                 tracker.confirmed_high_results+=1
+                tracker.last_high_window_end_boot_ms=lifecycle.window_end_boot_ms
 
         if active_matches:
+            # Only a newer AI result in this continuous episode can move its
+            # peak. Repeated telemetry, grace and another measurement cannot.
+            alert = tracker.active_alert
+            if (alert.current_tier == "HIGH" and (new_inference or not modern)
+                    and prob is not None and ts_ms > (alert.peak_timestamp_ms if alert.peak_timestamp_ms is not None else alert.timestamp_ms)
+                    and prob > (alert.peak_probability if alert.peak_probability is not None else alert.probability)):
+                alert.peak_probability = float(prob)
+                alert.peak_at = utc_now_iso()
+                alert.peak_timestamp_ms = ts_ms
             tracker.active_alert.current_tier = "HIGH"
             tracker.active_alert.student_calmed = False
 
-        confirmed=(not modern or (new_inference and tracker.confirmed_high_results>=2 and
-            inference.evaluated_at_boot_ms-tracker.first_high_evaluated_boot_ms>=self.hold_threshold_ms))
+        # The 10 s feature-window stride is authoritative for distinct evidence.
+        # Computation timestamps may differ by a few ms due to scheduling jitter.
+        # Retain confirmation on repeated telemetry once the second real result
+        # arrives; a packet just before the hold deadline must not force a third.
+        confirmed = not modern or tracker.high_evidence_confirmed(self.hold_threshold_ms)
         if tracker.high_hold_ms >= self.hold_threshold_ms and confirmed and not tracker.episode_triggered:
             snoozed = (
                 tracker.snoozed_until_epoch is not None
@@ -676,7 +732,12 @@ class TeacherAlertManager:
             measurement_id=tracker.measurement_id,boot_id=tracker.boot_id,
             model_version=tracker.model_version,feature_version=tracker.feature_version,policy_version=tracker.policy_version,
         )
+        item.peak_probability = prob
+        item.peak_at = item.triggered_at
+        item.peak_timestamp_ms = ts_ms
         tracker.active_alert = item
+        if source == 'LIVE_AI':
+            self._unacknowledged_alerts[item.alert_id] = item
         self._recent_alerts.insert(0, item)
         if len(self._recent_alerts) > MAX_RECENT_ALERTS:
             del self._recent_alerts[MAX_RECENT_ALERTS:]
@@ -721,19 +782,29 @@ class TeacherAlertManager:
                     break
         if target is None:
             return None
+        previous_ack = {key: getattr(target, key) for key in ('acknowledged', 'acknowledged_at', 'acknowledged_by', 'note')}
+        tracker = self._trackers.get(target.device_id)
+        previous_active = tracker.active_alert if tracker else None
         if not target.acknowledged:
             target.acknowledged = True
             target.acknowledged_at = utc_now_iso()
             target.acknowledged_by = acknowledged_by.strip() or "Giáo viên"
             if note:
                 target.note = note.strip()[:200]
-        tracker = self._trackers.get(target.device_id)
         if tracker and tracker.active_alert and tracker.active_alert.alert_id == alert_id:
             if target.source == "TEST" or tracker.stress_tier != "HIGH":
                 tracker.active_alert = None
         # API acknowledgment must be durable before its response, even while
         # the observation consumer is gathering a deferred write batch.
-        self._commit_records(self._records(tracker,target))
+        try:
+            self._commit_records(self._records(tracker,target))
+        except Exception:
+            for key, value in previous_ack.items():
+                setattr(target, key, value)
+            if tracker:
+                tracker.active_alert = previous_active
+            raise
+        self._unacknowledged_alerts.pop(target.alert_id, None)
         return target
 
     @serialized
@@ -755,8 +826,12 @@ class TeacherAlertManager:
         if device_id:
             tracker = self._tracker(device_id)
             recent = [a.to_dict() for a in self._recent_alerts if a.device_id == device_id][:10]
+            pending = max((a for a in self._unacknowledged_alerts.values()
+                           if a.device_id == device_id and not a.acknowledged),
+                          key=lambda a: a.triggered_at, default=None)
             return {
                 "tracker": tracker.to_dict(self.hold_threshold_ms, self.cooldown_ms,now_epoch=self._clock(),now_monotonic=self._monotonic()),
+                "pending_alert": pending.to_dict() if pending else None,
                 "recent_alerts": recent,
                 "telegram": self.telegram_status(),
             }

@@ -60,3 +60,32 @@ def test_windows_use_device_time_not_sixty_packet_count():
     assert len(windows)>1
     assert all(all(w["start_ms"]<=s["timestamp_ms"]<w["end_ms"] for s in w["samples"]) for w in windows)
     assert max(len(w["samples"]) for w in windows)<=30
+
+
+def test_calendar_ten_second_labels_keep_exact_tail_and_unlabeled_gaps(client):
+    with SessionLocal() as db:
+        for second in range(37):
+            store(db,60123+second*1000)
+        db.commit()
+        capture_id=db.query(CaptureRun).one().capture_id
+    url=f'/api/v1/dataset/captures/{capture_id}'
+    assert client.post(url+'/close',headers=OP_HEADERS).status_code==200
+    # First two 10s rows are merged; 20-30s is unselected; the last row is 30-36s.
+    intervals=[{'start_ms':60123,'end_ms':80123,'label':0,'context':'rest'},
+               {'start_ms':90123,'end_ms':96124,'label':1,'context':'stress_mild'}]
+    body={'subject_id':'CALENDAR_PERSON','label':0,'context':'rest','intervals':intervals}
+    response=client.post(url+'/label',headers=OP_HEADERS,json=body)
+    assert response.status_code==200,response.text
+    assert client.post(url+'/label',headers=OP_HEADERS,json=body).json()==response.json()
+    revisions=client.get(url+'/annotations',headers=OP_HEADERS).json()['revisions']
+    assert revisions[-1]['intervals']==intervals
+    summary=client.get('/api/v1/dataset/captures/summary',headers=OP_HEADERS).json()
+    assert summary['previous_batch']['label'] is None
+    from app.services.capture_runs import annotated_windows,run_samples,get_run
+    with SessionLocal() as db:
+        raw=run_samples(db,get_run(db,capture_id))
+        times=[s['timestamp_ms'] for s in raw if any(p['start_ms']<=s['timestamp_ms']<p['end_ms'] for p in intervals)]
+        assert 96123 in times
+        assert not any(80123<=at<90123 for at in times)
+        # Annotation is retained, but short fragments cannot invent a 60s training window.
+        assert annotated_windows(raw,intervals)==[]

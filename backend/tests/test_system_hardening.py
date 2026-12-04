@@ -237,7 +237,13 @@ def test_report_index_reads_only_new_events_after_backfill(client):
     event.listen(engine,'before_cursor_execute',capture)
     try:assert client.get(url,headers=OP_HEADERS).json()['items'][0]['record_count']==100
     finally:event.remove(engine,'before_cursor_execute',capture)
-    assert statements and all('events.id >' in sql and 100 in parameters for sql,parameters in statements)
+    incremental = [(sql, parameters) for sql, parameters in statements if 'events.id >' in sql]
+    assert incremental and all(100 in parameters for sql, parameters in incremental)
+    # The explanation for this page is fetched by anchor ID, not by scanning
+    # the event table again. Only the page's last/peak event is needed here.
+    anchors = [(sql, parameters) for sql, parameters in statements if 'events.id IN' in sql]
+    assert anchors and all(parameters == ('ESP-001', 100) for sql, parameters in anchors)
+    assert len(incremental) + len(anchors) == len(statements)
 
 
 def test_report_inference_counts_do_not_count_repeated_sequences(client):

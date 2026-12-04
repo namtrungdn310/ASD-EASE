@@ -28,6 +28,8 @@ def advance_gate(db, snapshot, telemetry):
     previous = read_record(db, GATE_NAMESPACE, snapshot.device_id, {})
     gate = dict(previous)
     measurement = life.measurement_id if modern else None
+    if modern and gate.get('scope')==scope and gate.get('awaiting_measurement_id')==measurement:
+        return gate  # A late pre-reset packet must not reopen calibration, even after ACK.
     if gate.get('scope') != scope:
         gate = {'scope': scope, 'measurement_id': measurement, 'episode_id': uuid.uuid4().hex,
                 'initial_complete': False, 'completed_at_boot_ms': None}
@@ -35,6 +37,8 @@ def advance_gate(db, snapshot, telemetry):
         gate['measurement_id'] = measurement
         if life.reset_reason != 'OPERATOR':
             gate.update(episode_id=uuid.uuid4().hex, initial_complete=False, completed_at_boot_ms=None)
+    if modern and gate.get('awaiting_measurement_id') not in (None,measurement):
+        gate.pop('awaiting_measurement_id',None)
     if not modern and gate['initial_complete']:
         no_contact=getattr(getattr(telemetry.signal_quality,'hr',None),'reason',None)=='no_contact'
         if no_contact:gate.setdefault('no_contact_since_ms',snapshot.timestamp_ms)
@@ -45,7 +49,7 @@ def advance_gate(db, snapshot, telemetry):
             gate.pop('no_contact_since_ms',None)
     completed = (life.window_seconds >= 60 and life.measurement_state in {'READY', 'WAITING_HR'}) if modern else (
         telemetry.prediction.state.value in {'NORMAL', 'ATTENTION'} and sample_is_eligible(telemetry))
-    if completed and not gate['initial_complete']:
+    if completed and not gate['initial_complete'] and not (modern and gate.get('awaiting_measurement_id')==measurement):
         gate.update(initial_complete=True, completed_at_boot_ms=life.observed_at_boot_ms if modern else snapshot.timestamp_ms)
     if gate != previous:
         write_record(db, GATE_NAMESPACE, snapshot.device_id, gate)
