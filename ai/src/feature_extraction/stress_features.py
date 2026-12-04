@@ -12,6 +12,9 @@ from __future__ import annotations
 import numpy as np
 from scipy.signal import butter, find_peaks, sosfilt, sosfilt_zi
 
+# Giữ nguyên công thức lịch sử; phiên bản ESP được đối chiếu riêng trong edge_features.py.
+FEATURE_VERSION = "wesad-features-v1"
+
 DEFAULT_FEATURE_CONFIG = {
     "window_seconds": 60,
     "step_seconds": 10,

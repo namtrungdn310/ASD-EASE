@@ -1,0 +1,147 @@
+/* Phone uses the dashboard's brand, type family and data components.
+   Text roles: 12px caption, 14px body, 16px title, 28px measured value. */
+.teacher-mobile-shell {
+  --type-caption-size: 12px;
+  --type-body-size: 14px;
+  --type-title-size: 16px;
+  box-sizing: border-box;
+  width: 100%; height: 100dvh; overflow-y: auto; overflow-x: hidden;
+  background: #f6f8fb; color: var(--ink); font-size: 14px; line-height: 1.5;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(84px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.teacher-mobile-shell *, .teacher-mobile-shell *::before, .teacher-mobile-shell *::after { box-sizing: border-box; }
+.teacher-mobile-shell::-webkit-scrollbar { display: none; }
+.teacher-mobile-container { width: 100%; max-width: 720px; margin-inline: auto; display: flex; flex-direction: column; gap: 14px; }
+.teacher-mobile-screen {
+  --mobile-gutter: 16px;
+  --mobile-safe-top: env(safe-area-inset-top, 0px);
+  --mobile-header-height: calc(64px + var(--mobile-safe-top));
+  --mobile-content-left: max(var(--mobile-gutter), env(safe-area-inset-left, 0px));
+  --mobile-content-right: max(var(--mobile-gutter), env(safe-area-inset-right, 0px));
+  display: grid; grid-template-rows: var(--mobile-header-height) minmax(0, 1fr); width: 100%; height: 100dvh;
+  overflow: hidden; background: #fff; color: var(--ink); font-size: 14px;
+}
+.teacher-mobile-shell.teacher-app { grid-row: 2; height: 100%; min-height: 0; padding-top: 14px; padding-left: 0; padding-right: 0; overscroll-behavior-y: none; }
+html:has(.teacher-mobile-screen), body:has(.teacher-mobile-screen), #root:has(.teacher-mobile-screen) { background: #fff; }
+.teacher-app > .teacher-mobile-container { max-width: none; }
+.teacher-app > .teacher-mobile-container > :not(.mobile-app-header) {
+  width: calc(100% - var(--mobile-content-left) - var(--mobile-content-right));
+  max-width: 720px; margin-inline: auto;
+}
+.teacher-mobile-shell h1, .teacher-mobile-shell h2, .teacher-mobile-shell h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.teacher-mobile-shell p { margin: 0; }
+.teacher-mobile-shell button, .teacher-mobile-shell select { font: inherit; min-height: 44px; cursor: pointer; }
+.teacher-mobile-shell button:disabled { cursor: default; opacity: .55; }
+.teacher-mobile-shell :is(button, a, input, select):focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+.teacher-mobile-shell input, .teacher-mobile-shell select { font-size: 16px; }
+.teacher-auth-card { margin: 7dvh auto 0; max-width: 440px; padding: 24px; border: 1px solid var(--border); border-radius: 14px; background: #fff; display: grid; gap: 18px; }
+.teacher-auth-card img { max-width: 100%; height: auto; }
+.teacher-auth-card h1 { font-size: 20px; }
+.teacher-auth-card p { color: var(--muted); }
+.teacher-pin-form { display: grid; gap: 10px; }
+.teacher-pin-form label { font-weight: 500; margin-top: 6px; }
+.teacher-pin-form input { width: 100%; min-width: 0; min-height: 48px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--ink); }
+.teacher-pin-form input[inputmode="numeric"] { font-variant-numeric: tabular-nums; letter-spacing: .15em; }
+.teacher-pin-error { color: #b42318 !important; }
+.teacher-primary-cta { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 16px; background: var(--brand); color: #fff; border: 1px solid var(--brand); border-radius: 10px; font-weight: 600 !important; }
+/* Attach the opaque bar to the viewport so Safari treats the top edge as a
+   stationary toolbar, rather than applying a scroll-edge fade over its text. */
+.mobile-app-header { position: fixed; top: 0; left: 0; right: 0; z-index: 30; display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; height: var(--mobile-header-height); box-sizing: border-box; padding: var(--mobile-safe-top) var(--mobile-content-right) 0 var(--mobile-content-left); border-bottom: 1px solid #e8edf3; background: #fff; }
+.mobile-app-header > img { width: 136px; max-width: 42%; height: auto; }
+.mobile-sound-toggle, .mobile-notification-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; border: 0; border-radius: 8px; background: #eef3ff; color: var(--brand); padding: 8px 10px; font: inherit; font-size: 12px !important; font-weight: 500; cursor: pointer; }
+.mobile-sound-toggle:disabled, .mobile-notification-toggle:disabled { opacity: .55; cursor: default; }
+.mobile-sound-toggle[aria-pressed="true"] { color: #186447; background: #eef8f3; }
+.mobile-device-bar { position: relative; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 12px 14px; background: #fff; border: 1px solid var(--border); border-radius: 12px; }
+.mobile-device-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--ink); }
+.mobile-connection { flex-shrink: 0; white-space: nowrap; padding: 3px 8px; border-radius: 6px; background: #f3f5f8; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--muted); }
+.mobile-connection[data-live="true"] { color: #186447; background: #eef8f3; }
+.mobile-device-chevron { flex-shrink: 0; color: var(--muted); }
+.mobile-device-bar select { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; margin: 0; opacity: 0; }
+.mobile-device-bar:has(select:focus-visible) { outline: 2px solid var(--brand); outline-offset: 3px; }
+.mobile-page, .mobile-settings { display: grid; gap: 14px; min-width: 0; }
+.mobile-page { animation: mobile-page-in 150ms ease-out; }
+@keyframes mobile-page-in { from { opacity: .7; } to { opacity: 1; } }
+.mobile-bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 35; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 6px max(12px, env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--border); }
+.mobile-bottom-nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 52px; text-decoration: none; color: var(--muted); font-size: 12px; border-radius: 10px; }
+.mobile-bottom-nav a[aria-current="page"] { color: var(--brand); background: #f0f4ff; font-weight: 600; }
+.mobile-prediction, .mobile-settings-card { border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: #fff; min-width: 0; }
+.mobile-prediction header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mobile-prediction h2 { display: flex; align-items: center; gap: 7px; }
+.mobile-prediction h2 svg { color: var(--brand); flex-shrink: 0; }
+.teacher-app .prediction-status { white-space: nowrap; flex-shrink: 0; }
+.mobile-prediction dl { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; margin: 18px 0 0; }
+.mobile-prediction dl > div:first-child { grid-column: 1 / -1; }
+.mobile-prediction dt, .mobile-device-info dt { color: var(--muted); font-size: 12px; margin: 0 0 4px; }
+.mobile-prediction dd { margin: 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mobile-predicted-state dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; font-size: 24px; color: #186447; }
+.mobile-predicted-state .mobile-prediction-countdown { color: var(--muted); font-size: 14px; line-height: 1.5; font-weight: 500; white-space: nowrap; }
+.mobile-prediction[data-tier="MODERATE"] .mobile-predicted-state dd { color: #96500b; }
+.mobile-prediction[data-tier="HIGH"] .mobile-predicted-state dd { color: #b42318; }
+.mobile-model-name { margin-top: 14px !important; padding-top: 10px; border-top: 1px solid #edf1f6; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.mobile-sensor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
+.teacher-app .sensor-panel { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 12px; padding: 14px; min-height: 0; border-radius: 12px; }
+.teacher-app .sensor-title { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
+.teacher-app .sensor-value { margin: 0; font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.teacher-app .sensor-value .sensor-unit { font-size: 12px; font-weight: 400; color: var(--muted); }
+.teacher-app .sensor-value[data-missing="true"] { color: var(--muted); }
+.teacher-app .sensor-value[data-blue="true"][data-missing="false"] > span:first-child { color: var(--brand); }
+.teacher-app .teacher-escalation-box { margin-top: 0; }
+.teacher-app .mobile-teacher-alert { position: static; margin-block: 4px; }
+.teacher-sound-feedback, .teacher-action-toast { padding: 12px; border: 1px solid var(--border); border-radius: 10px; color: #835509; background: #fffaf2; }
+.teacher-action-toast { color: #186447; background: #eef8f3; border-color: #cfe8da; white-space: nowrap; font-size: 14px; }
+.teacher-action-toast[data-error="true"] { color: #b42318; background: #fff5f5; border-color: #fecaca; white-space: normal; }
+.mobile-notification-setup { position: relative; }
+.mobile-notification-feedback { position: absolute; top: calc(100% + 8px); right: 0; width: min(280px, 75vw); padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.mobile-settings-card h2 { margin-bottom: 12px; }
+.mobile-settings-card p { color: var(--muted); }
+.mobile-settings-card p + p { margin-top: 10px; }
+.mobile-device-info { margin: 0; display: grid; gap: 12px; }
+.mobile-device-info > div { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; }
+.mobile-device-info dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-size: 13px; }
+.mobile-unpair { background: #fff; border: 1px solid var(--border); border-radius: 10px; color: #b42318; padding: 10px 16px; }
+.teacher-app .mobile-reports { display: flex; flex-direction: column; gap: 14px; height: auto; overflow: visible; }
+.teacher-app .mobile-reports .report-table-card, .teacher-app .mobile-reports .report-history-card { height: auto; min-height: 0; max-height: none; border-radius: 12px; overflow: visible; }
+.teacher-app .mobile-reports .report-filter-bar { padding: 12px; flex-wrap: wrap; gap: 12px; min-height: 0; }
+.teacher-app .mobile-reports .report-table-scroll { overflow: visible; }
+.teacher-app .mobile-reports .report-table-body { overflow: visible; scrollbar-gutter: auto; }
+.teacher-app .mobile-reports table, .teacher-app .mobile-reports tbody { display: block; width: 100%; min-width: 0; }
+.teacher-app .mobile-reports colgroup, .teacher-app .mobile-reports thead { display: none; }
+.teacher-app .mobile-reports .report-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; padding: 14px; border-top: 1px solid var(--border); }
+.teacher-app .mobile-reports td { display: block; width: auto; padding: 0 !important; border: 0; font-size: 14px; text-align: left; box-shadow: none !important; }
+.teacher-app .mobile-reports td::before { content: attr(data-label); display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+.teacher-app .mobile-reports td:first-child { grid-column: 1; grid-row: 1; }
+.teacher-app .mobile-reports td:nth-child(2) { grid-column: 2; grid-row: 2; }
+.teacher-app .mobile-reports td:nth-child(3) { grid-column: 2; grid-row: 1; }
+.teacher-app .mobile-reports td:nth-child(4) { grid-column: 1; grid-row: 2; }
+.teacher-app .mobile-reports td:last-child { grid-column: 1 / -1; }
+.teacher-app .mobile-reports .report-select-button { min-height: 44px; }
+.teacher-app .mobile-reports .report-status { max-width: 100%; white-space: normal; font-size: 13px; }
+.teacher-app .mobile-reports .report-reason small { display: inline-block; margin-left: 8px; }
+.teacher-app .mobile-reports .report-pagination { padding: 12px; flex-wrap: wrap; gap: 12px; font-size: 12px; }
+.teacher-app .mobile-reports .report-pagination > div { flex: 1; justify-content: flex-end; gap: 8px; }
+.teacher-app .mobile-reports .report-pagination button { padding-inline: 10px; }
+.teacher-app .mobile-reports .report-table-empty { min-height: 180px; }
+.teacher-app .mobile-reports .report-empty { font-size: 14px; }
+.teacher-app .mobile-reports .report-history-card { scroll-margin-top: 16px; }
+.teacher-app .mobile-reports .report-section-heading { padding: 14px; }
+.teacher-app .mobile-reports .report-detail-content { overflow: visible; height: auto; padding: 12px; }
+.teacher-app .mobile-reports .sensor-charts-container { grid-template-rows: none; grid-auto-rows: auto; flex: none; min-height: 0; gap: 12px; }
+.teacher-app .mobile-reports .report-sensor-chart-card { grid-template-rows: auto 200px; height: auto; min-height: 0; padding: 12px 8px; overflow: visible; }
+.teacher-app .mobile-reports .sensor-chart-plot { height: 200px; min-height: 200px; }
+.teacher-app .mobile-reports .sensor-chart-plot[data-interactive="false"] { pointer-events: none; }
+.teacher-app .mobile-reports .sensor-chart-title { flex-wrap: wrap; gap: 6px; }
+.teacher-app .mobile-reports .report-hr-legend { flex-wrap: wrap; font-size: 12px; }
+@media (min-width: 640px) {
+  .mobile-sensor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mobile-bottom-nav { left: 50%; width: min(752px, 100%); transform: translateX(-50%); border-inline: 1px solid var(--border); }
+}
+@media (max-width: 360px) {
+  .teacher-mobile-shell { padding-inline: 12px; }
+  .teacher-mobile-screen { --mobile-gutter: 12px; }
+  .teacher-app .sensor-panel { padding: 12px; }
+  .mobile-prediction { padding: 14px; }
+  .mobile-prediction header { flex-wrap: wrap; }
+  .mobile-app-header { gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .mobile-page { animation: none; } }

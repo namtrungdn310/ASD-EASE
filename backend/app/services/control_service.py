@@ -81,7 +81,9 @@ def _apply_ack(db, identity, ack):
         else:
             from app.core.config import get_settings
             row.drain_deadline_ms = now_ms() + get_settings().drain_timeout_seconds * 1000
-            row.incomplete_reasons_json = '["RAW_RECONCILIATION_PENDING_BRANCH06"]'
+            from app.services.raw_storage import reconcile_raw
+            db.flush()
+            reconcile_raw(db, row)
 
 
 def apply_ack(db, identity, ack):

@@ -15,8 +15,12 @@
 #define MQTT_CA_CERT ""
 // Chẩn đoán Serial có thể ảnh hưởng nhịp lấy mẫu; đo cả bật và tắt.
 #define ASD_SERIAL_DIAGNOSTICS 1
-// Dành raw HTTP ở nhánh7, không dùng làm đường telemetry song song.
+// Raw HTTP riêng; telemetry luôn đi MQTT. Launcher điền token DEVICE local.
 #define BACKEND_HOST "192.168.x.x"
-#define BACKEND_PORT 8000
+#define BACKEND_PORT 8003
+#define DEVICE_HTTP_TOKEN ""
+#define ASD_RAW_ENABLED 1
+#define BACKEND_USE_TLS 0
+#define BACKEND_CA_CERT ""
 
 

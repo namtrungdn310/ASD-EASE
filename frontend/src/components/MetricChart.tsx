@@ -7,9 +7,9 @@ import { axisStyle, timeAxisLayout, valueAxisLayout, chartTimeDomain, chartTimeT
 
 type MetricChartPoint = ChartPoint & { hrForecast?: number | null };
 
-export function MetricChart({ title, data, dataKey, color, unit, embedded = false, forecast }: {
+export function MetricChart({ title, data, dataKey, color, unit, embedded = false, forecast, compact = false }: {
   title: string; data: MetricChartPoint[]; dataKey: keyof ChartPoint; color: string; unit: string; embedded?: boolean;
-  forecast?: { dataKey: "hrForecast"; name: string; color: string };
+  forecast?: { dataKey: "hrForecast"; name: string; color: string }; compact?: boolean;
 }) {
   const kind = dataKey === "hr" || dataKey === "gsr" || dataKey === "probability" ? dataKey : "movement";
   const domain = useChartAxis(kind, data);
@@ -22,7 +22,7 @@ export function MetricChart({ title, data, dataKey, color, unit, embedded = fals
       <ResponsiveContainer width="100%" height="100%"><LineChart data={plotData} margin={{ top: 10, right: 8, bottom: 0, left: 0 }} accessibilityLayer>
         <CartesianGrid vertical={false} stroke="#e8edf4" strokeDasharray="3 4" />
         <XAxis {...axisStyle} {...timeAxisLayout} dataKey="time" type="number" domain={chartTimeDomain(data)} ticks={chartTimeTicks(data)}
-          tickFormatter={formatChartTime} interval={0} />
+          padding={compact ? {left: 8, right: 4} : timeAxisLayout.padding} tickFormatter={formatChartTime} interval={compact ? 'preserveStartEnd' : 0} minTickGap={compact ? 8 : 5} />
         <YAxis {...axisStyle} {...valueAxisLayout} domain={domain} ticks={axisTicks(domain, dataKey === "gsr")} tickFormatter={formatChartNumber} allowDecimals={dataKey !== "gsr"} />
         <Tooltip contentStyle={tooltipStyle} labelFormatter={value => formatChartTime(Number(value))}
           formatter={(value, name) => [`${value == null ? "—" : formatChartNumber(Number(value))} ${unit}`, forecast && name === forecast.name ? forecast.name : title]}

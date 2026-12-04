@@ -1,0 +1,7 @@
+{
+  "source": "ai/data/collected/imports/2026-12-02-8f186d8c7ada/intake_manifest.json",
+  "groups": [
+    {"group_id":"individual","name":"Cá nhân","kind":"individual","prefix":"REAL_P","padding":2,"subject_ids":["REAL_P01","REAL_P02","REAL_P03"]},
+    {"group_id":"THCS_HO_NGHINH","name":"THCS Hồ Nghinh","kind":"school","prefix":"THCS_HO_NGHINH_","padding":3,"subject_ids":["THCS_HO_NGHINH_001","THCS_HO_NGHINH_002","THCS_HO_NGHINH_003","THCS_HO_NGHINH_004","THCS_HO_NGHINH_005","THCS_HO_NGHINH_006","THCS_HO_NGHINH_007","THCS_HO_NGHINH_008","THCS_HO_NGHINH_009","THCS_HO_NGHINH_010","THCS_HO_NGHINH_011","THCS_HO_NGHINH_012"]}
+  ]
+}

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import csv
 import math
 import re
 import sys
@@ -21,16 +22,40 @@ PROD_HEADER_PATH = ROOT / "ai/edge_firmware/include/model_generated.h"
 PROD_JSON_PATH = ROOT / "ai/models/production/wesad_logistic_regression_v1.json"
 
 
-@pytest.mark.skipif(
-    not tdc.CAPTURES_LOG_PATH.is_file(),
-    reason="Local collected device dataset is gitignored and absent in CI",
-)
-def test_audit_and_zero_leakage_splits() -> None:
+def test_audit_and_zero_leakage_splits(tmp_path, monkeypatch) -> None:
+    # Synthetic fixture exercises the real audit/extractor without private files.
+    batches, features = [], []
+    for number in range(16):
+        start = number * 400000
+        samples = [dict(timestamp_ms=start+i*1000,hr_bpm=75+(i%7)*.2,
+                        gsr_raw=1700+i%17,gsr_delta=None,ax=.1,ay=.2,az=9.8,
+                        gx=.01,gy=.02,gz=.03) for i in range(301)]
+        starts = [*range(0,242,10),241]
+        batch = dict(batch_number=number,session_id=f'SYN-SESSION-{number//3}',
+                     subject_id='SYN-PERSON',device_id='SYN-DEVICE',label=number%2,
+                     context='rest' if number%2==0 else 'stress_mild',
+                     window_start_ms=start,window_end_ms=start+300000,
+                     window_count=len(starts),samples=samples)
+        batches.append(batch)
+        for lo in starts:
+            features.append(dict(window_start_ms=samples[lo]['timestamp_ms'],
+                                 window_end_ms=samples[lo+59]['timestamp_ms'],
+                                 label=batch['label'],**{k:0 for k in tdc.FEATURE_NAMES}))
+    for key,name,content in [('CAPTURES_LOG_PATH','captures.jsonl',[{}]*16),
+                             ('RAW_CAPTURES_PATH','raw.jsonl',batches)]:
+        path=tmp_path/name
+        path.write_text(''.join(json.dumps(v)+'\n' for v in content),encoding='utf-8')
+        monkeypatch.setattr(tdc,key,path)
+    csv_path=tmp_path/'features.csv'
+    with csv_path.open('w',newline='',encoding='utf-8') as handle:
+        writer=csv.DictWriter(handle,fieldnames=list(features[0]))
+        writer.writeheader();writer.writerows(features)
+    monkeypatch.setattr(tdc,'DEVICE_CSV_PATH',csv_path)
     audit, records = tdc.audit_and_build_records()
     assert audit["batches"] >= 16
     assert audit["sessions"] >= 5
-    assert "REAL_P01" in audit["subjects"]
-    assert "ESP32-001" in audit["devices"]
+    assert audit["subjects"] == ["SYN-PERSON"]
+    assert audit["devices"] == ["SYN-DEVICE"]
     assert audit["total_raw_samples"] >= 4632
     assert audit["total_windows"] == len(records) >= 392
     assert sum(audit["label_distribution"].values()) == audit["total_windows"]

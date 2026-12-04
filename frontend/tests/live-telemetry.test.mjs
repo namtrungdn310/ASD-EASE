@@ -41,7 +41,7 @@ const payload = (changes = {}) => ({
 before(async () => {
   server = await createServer({
     root: fileURLToPath(new URL("../", import.meta.url)),
-    server: { middlewareMode: true, hmr: false },
+    server: { middlewareMode: true, hmr: false, ws: false },
     appType: "custom",
     plugins: [{
       name: "dashboard-test-hook",
@@ -154,8 +154,8 @@ test("tracker HR is labelled as an estimate and keeps the same expiry semantics"
   assert.ok(plain(html).includes("78.0 bpm"));
   const points = [{ time: 1, hr: 78 }, { time: 6, hr: null }];
   html = setup({ telemetry: { ...telemetry, hr_bpm: null, timestamp_ms: 6000 }, points });
-  assert.ok(plain(html).includes("Đang duy trì · 5 giây chờ xung mới"));
-  assert.ok(plain(html).includes("Nét đứt: nhịp duy trì tối đa 15 giây"));
+  assert.ok(plain(html).includes("Đang duy trì · 2 giây chờ xung mới"));
+  assert.ok(plain(html).includes("Nét đứt: nhịp duy trì tối đa 12 giây"));
   assert.equal(heartRateDisplay({ ...telemetry, hr_bpm: null, timestamp_ms: 16000 }, points, true).predicted, true);
   assert.equal(heartRateDisplay({ ...telemetry, hr_bpm: null, timestamp_ms: 16001 }, points, true).value, null);
   assert.equal(heartRateDisplay({ ...telemetry, hr_bpm: null, timestamp_ms: 6000 }, points, false).value, null);
@@ -174,6 +174,23 @@ test("tracker HR is labelled as an estimate and keeps the same expiry semantics"
   const noContactPlot = heartRatePlot([{ time: 1, hr: 78 }, { time: 2, hr: null, hrNoContact: true }, { time: 3, hr: null, hrNoContact: true }], true);
   assert.equal(noContactPlot[1].hrForecast, null);
   assert.equal(noContactPlot[2].hrForecast, null);
+});
+
+test('shared32 RR firmware retains the existing 15s presentation-only HR estimate',()=>{
+  const points=[{time:1,hr:78},{time:6,hr:null}];
+  for(const version of ['0.5.0-shared32-rr','0.5.1-shared32-rr','0.5.0-rr-hardening']){
+    const telemetry=payload({firmware_version:version,hr_bpm:null,timestamp_ms:6000});
+    const original=JSON.stringify({telemetry,points});
+    const display=heartRateDisplay(telemetry,points,true);
+    assert.equal(display.tracked,true);assert.equal(display.predicted,true);assert.equal(display.value,78);
+    assert.equal(heartRateDisplay({...telemetry,timestamp_ms:16000},points,true).predicted,true);
+    assert.equal(heartRateDisplay({...telemetry,timestamp_ms:16001},points,true).value,null);
+    const noContact={...telemetry,schema_version:'1.3',signal_quality:{hr:{reason:'no_contact'}}};
+    assert.equal(heartRateDisplay(noContact,points,true).value,null);
+    assert.equal(heartRateDisplay(telemetry,points,false).value,null);
+    assert.equal(JSON.stringify({telemetry,points}),original);
+    assert.ok(plain(setup({telemetry,points})).includes('Nét đứt: nhịp duy trì tối đa 12 giây'));
+  }
 });
 
 test("forecast bridges only short gaps in a separate series and never alters measurements", () => {
@@ -259,7 +276,7 @@ test("synthetic provenance survives stale and disconnected states", () => {
 
 test("null measurements stay unavailable while real zero remains visible", () => {
   const html = setup({ telemetry: payload({ hr_bpm: null, gsr: { raw: null, delta: null }, movement: { score: null }, prediction: { probability: null, state: "UNCERTAIN" }, session_id: null, model_version: "none" }) });
-  assert.ok(html.includes("Chưa có mô hình"));
+  assert.ok(html.includes("Chờ đo"));
   assert.ok(!html.includes("Giữ cảm biến yên trên da để tìm nhịp."));
   assert.ok(html.includes("Chưa có mẫu hợp lệ"));
   assert.ok(!html.includes("Thiết bị chưa chạy mô hình AI."));
@@ -320,19 +337,20 @@ test("DeviceStatus prioritizes explicit status and keeps polite announcements", 
 test("prediction panel waits for telemetry or model and never shows results from no-model DEVICE", () => {
   const render = (telemetry, live, points = []) => renderToStaticMarkup(React.createElement(PredictionPanel, { telemetry, live, points }));
   const empty = render(null, false);
-  assert.ok(empty.includes("Chờ dữ liệu"));
+  assert.ok(empty.includes("Chờ đo"));
   assert.ok(!empty.includes("prediction-history"));
   assert.ok(!plain(empty).includes("0%"));
   const invalidModel = render(payload({ model_version: "none", prediction: { probability: 0.8, state: "ATTENTION" } }), true,
     [{ time: 1, probability: 0.8 }]);
-  assert.ok(invalidModel.includes("Chưa có mô hình"));
-  assert.ok(!invalidModel.includes("Cần theo dõi"));
+  assert.ok(invalidModel.includes("Chờ đo"));
+  assert.ok(!invalidModel.includes("Căng thẳng"));
   assert.ok(!plain(invalidModel).includes("80%"));
   assert.ok(!invalidModel.includes("prediction-history"));
 });
 
 test("prediction panel renders every supported state and preserves probability boundaries", () => {
   for (const [state, label, probability] of [
+    // Mốc 100% là HIGH: dùng nhãn đã chốt, không còn nhãn ATTENTION chung cũ.
     ["NORMAL", "Bình thường", 0], ["ATTENTION", "Cần theo dõi", 1],
     ["UNCERTAIN", "Chưa xác định", null], ["CALIBRATING", "Đang hiệu chuẩn", null],
   ]) {
@@ -352,9 +370,9 @@ test("stale prediction hides current values and leaves history to the reports pa
     telemetry: payload({ prediction: { probability: 0.91, state: "ATTENTION" } }),
     live: false, points: [{ time: 1, probability: 0.91 }],
   }));
-  assert.ok(html.includes("Tạm ngưng"));
+  assert.ok(html.includes("Chờ đo"));
   assert.ok(!html.includes("prediction-history"));
-  assert.ok(!html.includes("Cần theo dõi"));
+  assert.ok(!html.includes("Căng thẳng"));
   assert.ok(!plain(html).includes("91%"));
   assert.ok(!html.includes('aria-label="Biểu đồ Xác suất'));
 });
@@ -461,7 +479,10 @@ test("separate IMU readings render signed axes and physical units, including zer
   assert.ok(!html.includes("Điểm chuyển động"));
   const missing = setup({ telemetry: axesPayload({ acceleration: null, angular_velocity: null }) });
   assert.ok(missing.includes("Chưa có mẫu hợp lệ"));
-  assert.ok(!missing.includes("0.00"));
+  // Inspect displayed readings, not incidental numeric substrings in SVG paths.
+  const missingReadings = [...missing.matchAll(/<dl class="axis-readings">([\s\S]*?)<\/dl>/g)]
+    .flatMap(match => [...match[1].matchAll(/<dd>(.*?)<\/dd>/g)].map(value => value[1]));
+  assert.deepEqual(missingReadings, Array(6).fill('—'));
   const combined = setup({ telemetry: axesPayload({
     acceleration: { x: 3, y: 4, z: 12 },
     angular_velocity: { x: -3, y: -4, z: -12 },

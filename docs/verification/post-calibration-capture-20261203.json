@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-03",
+  "scope": "post-initial-calibration capture and post-measurement subject labeling",
+  "capture_policy": "post-initial-calibration-v1",
+  "source_sha256_lf": {
+    "backend/app/services/capture_gate.py": "8775f18fe4ce060ebe95f2316235cf224c011517dec9acd5cab2b2d4de964155",
+    "backend/app/services/capture_runs.py": "49f06863568d800225d35576ca447517468d4f0f4cb7ec11099b61fdb9efbac4",
+    "backend/tests/test_capture_calibration_gate.py": "ed939b6726d0c65de53785e1ece0f1dc915db97fe10da98e9b0ba6582ee77e7a",
+    "frontend/src/hooks/useDatasetCapture.ts": "38b77991220ffc71bbeb6cf421aeb966ef2d1b101c53e851de262a1dd31f5b85",
+    "frontend/src/pages/Dashboard.tsx": "aadbc4d404976c64f0a71f5354e2441d7c34d1b88a75f61117b50b2d85797d1d",
+    "frontend/src/components/DataLabelModal.tsx": "a4f3848e5f49cdeeecf82f49fbdced214e79f2300879086662e9d648d26e4cd1",
+    "frontend/tests/use-dataset-capture.test.mjs": "8585cc1ed7ff4304d31cce51435355da00070f5b7f85bf3ad63d96628afb34ec"
+  },
+  "backend_tests": 222,
+  "frontend_tests": 136,
+  "frontend_build": "PASS",
+  "native_mqtt_backend_websocket": "PASS",
+  "selected_model_parity_probes": 1038,
+  "model_class_mismatches": 0,
+  "backend_local_deployed": true,
+  "sqlite_backup_created": true,
+  "storage_preserved": true,
+  "backend_health": "PASS",
+  "container_gate_source_hash_verified": true,
+  "vite_updated_source_verified": true,
+  "historical_raw_labels_model_notebooks_modified": false,
+  "firmware_or_hr_algorithm_modified": false,
+  "physical_wear_removal_test_after_change": false,
+  "browser_visual_test": false,
+  "remote_push": false,
+  "ci_run": false,
+  "ci_note": "Deferred until the user finishes requested changes."
+}

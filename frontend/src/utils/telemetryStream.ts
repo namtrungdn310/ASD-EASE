@@ -8,9 +8,12 @@ export interface TelemetryStream {
   receivedAtMs: number;
   firstTimestampMs: number;
   awaitingResetCalibration?: number;
+  awaitingMeasurementId?: string;
 }
 
-export function resetStreamAiWindow(stream: TelemetryStream): TelemetryStream {
+export function resetStreamAiWindow(stream: TelemetryStream,clearHr=false): TelemetryStream {
+  const life=stream.telemetry.inference?.lifecycle;
+  const modern=life?.version===3;
   const isUncertain = stream.telemetry.prediction.state === "UNCERTAIN";
   const nextState: EngineeringState = isUncertain ? "UNCERTAIN" : "CALIBRATING";
   const resetPoints: ChartPoint[] = stream.points.map((point, index) => {
@@ -32,13 +35,17 @@ export function resetStreamAiWindow(stream: TelemetryStream): TelemetryStream {
     ...stream,
     telemetry: {
       ...stream.telemetry,
+      ...(clearHr?{hr_bpm:null}:{}),
+      ...(modern?{inference:{...stream.telemetry.inference!,evaluated_at_boot_ms:0,raw_probability:null,calibrated_probability:null,
+        lifecycle:{...life,window_seconds:0,next_inference_ms:60000,window_start_boot_ms:0,window_end_boot_ms:0,
+          measurement_state:'WARMING' as const,grace_remaining_ms:0,tier:'NONE' as const,probability_ppm:null,model_class:null}}}:{}),
       prediction: {
         probability: null,
         state: nextState,
       },
     },
-    points: resetPoints,
-    ...(isUncertain ? {} : { awaitingResetCalibration: 3 }),
+    points: clearHr?[]:resetPoints,
+    ...(modern?{awaitingMeasurementId:life.measurement_id}:isUncertain ? {} : { awaitingResetCalibration: 3 }),
   };
 }
 
@@ -47,12 +54,24 @@ export function updateTelemetryStream(
   rawNext: Telemetry,
   receivedAtMs: number
 ): TelemetryStream {
+  const previousLife=previous?.telemetry.inference?.lifecycle;
+  const nextLife=rawNext.inference?.lifecycle;
+  const sameIdentity=previous?.telemetry.device_id===rawNext.device_id&&previous?.telemetry.data_origin===rawNext.data_origin&&
+    previous?.telemetry.session_id===rawNext.session_id&&previous?.telemetry.firmware_version===rawNext.firmware_version;
+  if(sameIdentity&&previous?.awaitingMeasurementId && rawNext.timestamp_ms>=previous.telemetry.timestamp_ms &&
+    (nextLife?.version!==3 || nextLife.measurement_id===previous.awaitingMeasurementId))return previous;
+  if(sameIdentity&&previousLife?.version===3 && nextLife?.version===3 &&
+    rawNext.timestamp_ms>=previous.telemetry.timestamp_ms && /^\d+$/.test(nextLife.measurement_id) && /^\d+$/.test(previousLife.measurement_id) &&
+    BigInt(nextLife.measurement_id)<BigInt(previousLife.measurement_id))return previous;
   const sameStream =
     previous !== null &&
     previous.telemetry.device_id === rawNext.device_id &&
     previous.telemetry.session_id === rawNext.session_id &&
     previous.telemetry.data_origin === rawNext.data_origin &&
-    previous.telemetry.schema_version === rawNext.schema_version;
+    previous.telemetry.schema_version === rawNext.schema_version &&
+    previous.telemetry.firmware_version === rawNext.firmware_version &&
+    previous.telemetry.model_version === rawNext.model_version &&
+    (previousLife?.version!==3 || nextLife?.version!==3 || previousLife.measurement_id===nextLife.measurement_id);
 
   if (
     previous !== null &&
@@ -65,6 +84,7 @@ export function updateTelemetryStream(
   let awaitingResetCalibration = sameStream ? previous?.awaitingResetCalibration : undefined;
   let holdingPreReset = false;
   let next = rawNext;
+  if(rawNext.inference?.lifecycle)awaitingResetCalibration=undefined;
   if (awaitingResetCalibration && awaitingResetCalibration > 0) {
     if (rawNext.prediction.state === "CALIBRATING") {
       awaitingResetCalibration = undefined;
@@ -87,7 +107,7 @@ export function updateTelemetryStream(
       ? previous.points
       : [];
 
-  const isNoContact = next.schema_version === "1.2" && next.signal_quality.hr.reason === "no_contact";
+  const isNoContact = (next.schema_version === "1.2" || next.schema_version === "1.3") && next.signal_quality.hr.reason === "no_contact";
   let isHrLostOver15s = false;
   if (!isNoContact && next.hr_bpm === null && history.length > 0) {
     const nextSec = next.timestamp_ms / 1000;
@@ -110,7 +130,9 @@ export function updateTelemetryStream(
   let calibValidSeconds: number | undefined;
   let noContactSeconds: number | undefined;
 
-  if (hasActiveModel) {
+  if(next.inference?.lifecycle){
+    if(next.prediction.state==='CALIBRATING')calibValidSeconds=next.inference.lifecycle.window_seconds;
+  } else if (hasActiveModel) {
     if (next.prediction.state === "CALIBRATING") {
       // Kiểm tra xem vừa mới chuyển từ NORMAL / ATTENTION sang trong vòng 5 giây ân hạn hay không
       let dropLen = 0;
@@ -167,6 +189,8 @@ export function updateTelemetryStream(
   const point: ChartPoint = {
     time: next.timestamp_ms / 1000,
     hr: next.hr_bpm,
+    ...(nextLife?.version===3?{measurementId:nextLife.measurement_id,measurementState:nextLife.measurement_state,
+      ...(nextLife.hr_measured_at_boot_ms!==null?{hrMeasuredAtSeconds:(next.timestamp_ms-(nextLife.observed_at_boot_ms-nextLife.hr_measured_at_boot_ms))/1000}:{})}:{}),
     ...(isNoContact ? { hrNoContact: true } : {}),
     gsr: next.gsr.raw,
     movement: next.movement.score,

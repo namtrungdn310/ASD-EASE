@@ -150,6 +150,6 @@ def expire_sessions(db):
                 abort_session(db, row, "COMMAND_TIMEOUT")
             command.status = "EXPIRED"
         for row in db.scalars(select(Session).where(Session.state == "STOPPING", Session.drain_deadline_ms <= now_ms())):
-            row.state, row.active = "STOPPED", False
-            row.incomplete_reasons_json = '["DRAIN_TIMEOUT","RAW_RECONCILIATION_PENDING_BRANCH06"]'
+            from app.services.raw_storage import reconcile_raw
+            reconcile_raw(db, row, timed_out=True)
 

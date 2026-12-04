@@ -71,8 +71,18 @@ async function main() {
   if (prepared.error || prepared.status !== 0) fail(prepared.stderr?.trim() || "Chưa chuẩn bị được cấu hình local.");
   const local = JSON.parse(prepared.stdout);
   const backendPort = process.env.BACKEND_HOST_PORT || "8002";
+  const pwaFile = join(root, 'infra/pwa/local/settings.json');
+  let pwaConfig = null;
+  if (existsSync(pwaFile)) {
+    command(executable, [...prefix, join(root, 'scripts/setup_pwa.py'), '--host', local.brokerHost, '--quiet'], {
+      failure: 'Chưa cập nhật được HTTPS nội bộ. Chạy npm run pwa:setup để kiểm tra cấu hình local.',
+    });
+    pwaConfig = JSON.parse(readFileSync(pwaFile, 'utf8'));
+  }
   const environment = {
     ...process.env, ...local.compose, ASD_DEV_CREDENTIALS_DIR: local.credentialsDirectory,
+    ASD_LAN_HOST: local.brokerHost,
+    ASD_LAN_HOSTS: (local.lanHosts ?? [local.brokerHost]).join(","),
     BACKEND_HOST_PORT: backendPort,
     VITE_API_BASE_URL: `http://localhost:${backendPort}`, VITE_WS_URL: `ws://localhost:${backendPort}/api/v1/ws/live`,
     VITE_DEFAULT_DEVICE_ID: local.deviceId,
@@ -103,24 +113,61 @@ async function main() {
   console.log(build ? "Đang chuẩn bị broker/backend..." : "Đang bật broker/backend đã cài...");
   command("docker", up, { env: environment, stdio: "inherit", failure: "Broker/backend chưa sẵn sàng. Xem lỗi Docker phía trên." });
   writeFileSync(statePath, JSON.stringify({ backendSource: digest, frontendLock: dependencies }, null, 2) + "\n");
+  let pwaGateway = null;
+  let pwaBuild = null;
+  let mdns = null;
+  let child = null;
+  let stopping = false;
+  const lifecycle = new AbortController();
+  const cleanup = async () => {
+    await Promise.allSettled([mdns?.close(), pwaBuild?.close(), pwaGateway?.close()]);
+  };
+  const stop = () => { stopping = true; lifecycle.abort(); child?.kill('SIGTERM'); void cleanup(); };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  try {
+  if (pwaConfig) {
+    try {
+      const {startPwaBuild,releaseRoots}=await import('./pwa-build.mjs');
+      const {startPwaGateway}=await import('./pwa-gateway.mjs');
+      const {startMdns}=await import('./pwa-mdns.mjs');
+      const runtime=join(root,'infra/pwa/local/runtime');
+      pwaBuild=await startPwaBuild({root,directory:runtime,environment,signal:lifecycle.signal});
+      if(stopping)return;
+      pwaGateway=await startPwaGateway({directory:join(root,'infra/pwa/local'),dist:pwaBuild.current.root,
+        config:{...pwaConfig,backendPort:Number(backendPort)},getRelease:()=>pwaBuild.current,
+        getAssetRoots:()=>releaseRoots(runtime)});
+      try {
+        mdns=await startMdns({root,executable,prefix,config:pwaConfig});
+        console.log(`Tên PWA cố định: https://${pwaConfig.hostname}:${pwaConfig.httpsPort}/#teacher`);
+      }catch(error){console.error('Tên LAN chưa sẵn sàng: '+error.message+' Chạy npm run pwa:doctor.');}
+      console.log(`PWA điện thoại: ${pwaConfig.origin}/#teacher`);
+      console.log(`CA cho iPhone: http://${pwaConfig.host}:${pwaConfig.certificatePort}/ca.cer`);
+      console.log(`CA SHA-256: ${pwaConfig.caFingerprint}`);
+      if(pwaConfig.addressMode==='ip')console.log('Giữ liên kết IP cũ. Sau khi thử tên cố định trên iPhone, dùng npm run pwa:setup -- --use-hostname rồi chạy lại.');
+    }catch(error){
+      console.error('PWA chưa sẵn sàng: '+error.message+' Dashboard laptop vẫn tiếp tục.');
+      await cleanup();pwaBuild=null;pwaGateway=null;mdns=null;
+    }
+  }
   const url = "http://localhost:5173";
   console.log(`Dashboard: ${url} — chọn thiết bị rồi bấm Kết nối để bắt đầu theo dõi.`);
+  if (!pwaConfig) console.log(`Điện thoại (trang đang mở): http://${local.brokerHost}:5173/#teacher. Dùng npm run pwa:setup để thiết lập thông báo nền.`);
   console.log("npm run dev không build hoặc nạp firmware. Dùng npm run device:flash khi cần nạp ESP qua USB.");
   console.log("Ctrl+C dừng frontend. Dùng npm run dev:stop ở root để dừng broker/backend khi cần.");
-  const args = [join(frontend, "node_modules/vite/bin/vite.js"), "--host", "localhost", "--port", "5173", "--strictPort"];
+  const args = [join(frontend, "node_modules/vite/bin/vite.js"), "--host", "0.0.0.0", "--port", "5173", "--strictPort"];
   if (!process.argv.includes("--no-open")) args.push("--open", url);
-  const child = spawn(process.execPath, args, { cwd: frontend, env: environment, stdio: "inherit" });
-  let stopping = false;
-  const stop = () => { stopping = true; child.kill("SIGTERM"); };
-  process.on("SIGINT", stop);
-  process.on("SIGTERM", stop);
+  if(stopping)return;
+  child = spawn(process.execPath, args, { cwd: frontend, env: environment, stdio: "inherit" });
   child.once("error", () => { console.error("Không khởi động được Vite."); process.exitCode = 1; });
   await new Promise(resolveChild => child.once("close", code => {
     process.exitCode = stopping ? 0 : code ?? 1;
     resolveChild();
   }));
-  process.removeListener("SIGINT", stop);
-  process.removeListener("SIGTERM", stop);
+  } finally {
+    process.removeListener('SIGINT',stop);process.removeListener('SIGTERM',stop);
+    await cleanup();
+  }
 }
 
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

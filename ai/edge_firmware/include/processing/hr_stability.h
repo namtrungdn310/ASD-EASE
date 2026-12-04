@@ -13,7 +13,7 @@ namespace asd {
 // dùng chung cho biểu đồ Web ("Nhịp tim ước tính") và đầu vào AI 36 đặc trưng:
 // - Lưu nhớ mốc nhịp nghỉ (savedAnchorBpm_) qua các đợt hở tay/tín hiệu yếu < 30s
 //   trên cổ tay để khi có xung lại không khóa nhầm ngay lên harmonic 150-175 bpm.
-// - Khóa bội harmonic 1.60x..2.40x và 0.43x..0.58x (yêu cầu >= 30 nhịp ổn định).
+// - Bội/nửa nhịp cần bằng chứng liên tục theo thời gian, không đếm số lần poll.
 // - Kết hợp Trung vị 5 mẫu sạch + Kalman 1D thích nghi cả IMU motion và PPG SQI.
 // - Khi tạm ẩn nhịp nhiễu (vẫn đeo tay), giữ mốc lastStableAtMs_ <= 15s
 //   để biểu đồ Frontend nối liền bằng nét vàng đứt đoạn.
@@ -58,6 +58,7 @@ class HrStabilityFilter {
       return;
     }
 
+    if (rawMeasuredAtMs > nowMs || rawMeasuredAtMs < lastProcessedRawMs_) return;
     if (rawMeasuredAtMs == lastProcessedRawMs_) {
       // Không có mẫu mới từ driver: giữ trạng thái freshStable_ trong hạn 3s
       if (freshStable_ && (nowMs < lastStableAtMs_ || (nowMs - lastStableAtMs_) > kFreshMaxAgeMs)) {
@@ -67,7 +68,7 @@ class HrStabilityFilter {
     }
 
     const float dtSec = (lastProcessedRawMs_ > 0 && rawMeasuredAtMs > lastProcessedRawMs_)
-                            ? std::max(0.5f, std::min(15.0f, static_cast<float>(rawMeasuredAtMs - lastProcessedRawMs_) / 1000.0f))
+                            ? std::max(0.05f, std::min(30.0f, static_cast<float>(rawMeasuredAtMs - lastProcessedRawMs_) / 1000.0f))
                             : 1.0f;
     lastProcessedRawMs_ = rawMeasuredAtMs;
 
@@ -107,6 +108,9 @@ class HrStabilityFilter {
 
     // Bước dự báo Kalman (Predict) & thích nghi phương sai đo R theo cả IMU motion và PPG SQI
     const float pPred = std::min(kKalmanMaxVar, kfP_ + kKalmanProcessVarPerSec * dtSec);
+    // Predict advances uncertainty even when a measurement is rejected. Advancing
+    // the clock without P froze recovery confidence after a noisy interval.
+    kfP_ = pPred;
     const float clampedMotion = std::max(0.0f, std::min(1.0f, motionLevel));
     const float clampedSqi = std::max(0.35f, std::min(1.0f, signalQuality));
     const float motionMult = 1.0f + 8.0f * clampedMotion * clampedMotion;
@@ -125,9 +129,12 @@ class HrStabilityFilter {
     const bool classicHarmonicBand = (ratio >= 1.72f && ratio <= 2.30f) || (ratio >= 0.43f && ratio <= 0.58f);
     const bool isHarmonicOutlier = (highHarmonicBand || classicHarmonicBand) && (kfDiff > 22.0f);
     if (isHarmonicOutlier) {
-      ++harmonicRejectStreak_;
-      // Yêu cầu >= 30 nhịp cực hẹp (30s+) mới chấp nhận bước nhảy vùng bội harmonic
-      if (harmonicRejectStreak_ >= 30 && candCount_ >= 4 && candidateSpan(4) <= 4.0f && stepDiff <= 2.5f) {
+      if (!harmonicRejectStreak_) harmonicSinceMs_ = rawMeasuredAtMs;
+      if (harmonicRejectStreak_ < 65535) ++harmonicRejectStreak_;
+      // Reject brief harmonic bursts; sustained evidence has a bounded recovery
+      // time regardless of RR cadence. No range prior forces a resting HR.
+      if (rawMeasuredAtMs - harmonicSinceMs_ >= 12000 && harmonicRejectStreak_ >= 4 &&
+          candCount_ >= 4 && candidateSpan(4) <= 4.0f && stepDiff <= 2.5f) {
         reanchorKalman(rawBpm, rawMeasuredAtMs);
         pushRawHistory(rawBpm);
         return;
@@ -137,11 +144,13 @@ class HrStabilityFilter {
       } else {
         candCount_ = 0;
         shiftStreak_ = 0;
+        harmonicSinceMs_ = rawMeasuredAtMs;
       }
       freshStable_ = false;
       return;
     }
     harmonicRejectStreak_ = 0;
+    harmonicSinceMs_ = 0;
 
     // 2. Chặn bước nhảy tốc độ phi sinh lý hoặc gai lệch hẳn khỏi Kalman + trung vị sạch
     const float medClean = rawMedian();
@@ -153,9 +162,9 @@ class HrStabilityFilter {
     if (stepTooFast || innovationTooLarge) {
       if (!stepTooFast && candCount_ > 0 && std::fabs(rawBpm - candVals_[candCount_ - 1]) <= 4.0f) {
         pushCandidate(rawBpm);
-        ++shiftStreak_;
-        // Yêu cầu chuỗi bền vững >= 10 nhịp liên tiếp (10s) khi lệch khỏi vùng Kalman hiện tại
-        if (shiftStreak_ >= 10 && candCount_ >= 4 && candidateSpan(4) <= 6.0f) {
+        if (shiftStreak_ < 65535) ++shiftStreak_;
+        if (shiftStreak_ >= 4 && rawMeasuredAtMs - shiftSinceMs_ >= 4000 &&
+            candCount_ >= 4 && candidateSpan(4) <= 6.0f) {
           reanchorKalman(candidateMean(4), rawMeasuredAtMs);
           pushRawHistory(rawBpm);
           return;
@@ -163,9 +172,10 @@ class HrStabilityFilter {
       } else {
         candCount_ = 0;
         shiftStreak_ = 0;
-        if (!innovationTooLarge) {
-          pushCandidate(rawBpm);
-        }
+        shiftSinceMs_ = rawMeasuredAtMs;
+        // Keep the first candidate of a coherent new level. Previously a large
+        // innovation with an empty candidate set could never build recovery.
+        pushCandidate(rawBpm);
       }
       freshStable_ = false;
       return;
@@ -175,6 +185,7 @@ class HrStabilityFilter {
     pushRawHistory(rawBpm);
     pushCandidate(rawBpm);
     shiftStreak_ = 0;
+    shiftSinceMs_ = 0;
 
     const bool nearCurrentEstimate = (kfDiff <= 14.0f) && (candCount_ >= 2) && (candidateSpan(2) <= 8.0f);
     const bool sustainedSmoothShift = (candCount_ >= 4) && (candidateSpan(4) <= 8.0f);
@@ -295,8 +306,10 @@ class HrStabilityFilter {
   float kfP_ = 6.25f;
   float stableBpm_ = 0.0f;
   float prevRawBpm_ = 0.0f;
-  uint8_t harmonicRejectStreak_ = 0;
-  uint8_t shiftStreak_ = 0;
+  uint16_t harmonicRejectStreak_ = 0;
+  uint16_t shiftStreak_ = 0;
+  uint64_t harmonicSinceMs_ = 0;
+  uint64_t shiftSinceMs_ = 0;
   uint64_t lastProcessedRawMs_ = 0;
   uint64_t lastStableAtMs_ = 0;
   uint64_t noFingerSinceMs_ = 0;

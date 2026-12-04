@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, Float, Index, Integer, String, Text, text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db.database import Base
 
@@ -112,6 +112,28 @@ class Annotation(Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+class TelemetryHistory(Base):
+    """Snapshot thiết bị gửi, không chứa HR dự báo ở lớp hiển thị."""
+    __tablename__ = "telemetry_history"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    device_id: Mapped[str] = mapped_column(String(64))
+    session_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    boot_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    connection_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    stream_key: Mapped[str] = mapped_column(String(64))
+    data_origin: Mapped[str] = mapped_column(String(16))
+    timestamp_ms: Mapped[int] = mapped_column(Integer)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    firmware_version: Mapped[str] = mapped_column(String(64))
+    model_version: Mapped[str] = mapped_column(String(64))
+    schema_version: Mapped[str] = mapped_column(String(16))
+    payload_json: Mapped[str] = mapped_column(Text)
+    __table_args__ = (
+        UniqueConstraint("stream_key", "timestamp_ms", name="uq_history_stream_timestamp"),
+        Index("ix_history_stream_time", "device_id", "stream_key", "timestamp_ms"),
+    )
+
+
 class Event(Base):
     __tablename__ = "events"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -121,4 +143,57 @@ class Event(Base):
     probability: Mapped[float | None] = mapped_column(Float, nullable=True)
     timestamp_ms: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    snapshot_id: Mapped[int | None] = mapped_column(ForeignKey("telemetry_history.id"), nullable=True, index=True)
+
+
+class OperationalRecord(Base):
+    __tablename__ = "operational_records"
+    namespace: Mapped[str] = mapped_column(String(40), primary_key=True)
+    key: Mapped[str] = mapped_column(String(150), primary_key=True)
+    payload_json: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class CaptureRun(Base):
+    __tablename__ = "capture_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    capture_id: Mapped[str] = mapped_column(String(64), unique=True)
+    device_id: Mapped[str] = mapped_column(String(64), index=True)
+    stream_key: Mapped[str] = mapped_column(String(64), index=True)
+    start_history_id: Mapped[int] = mapped_column(Integer)
+    end_history_id: Mapped[int] = mapped_column(Integer)
+    started_ms: Mapped[int] = mapped_column(Integer)
+    ended_ms: Mapped[int] = mapped_column(Integer)
+    sample_count: Mapped[int] = mapped_column(Integer, default=0)
+    no_contact_since_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    state: Mapped[str] = mapped_column(String(20), default="OPEN", index=True)
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AiReportEpisode(Base):
+    __tablename__ = 'ai_report_episodes'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    device_id: Mapped[str] = mapped_column(String(64), index=True)
+    latest_event_id: Mapped[int] = mapped_column(Integer, index=True)
+    payload_json: Mapped[str] = mapped_column(Text)
+
+
+class AiReportInference(Base):
+    __tablename__ = "ai_report_inferences"
+    episode_id: Mapped[int] = mapped_column(ForeignKey("ai_report_episodes.id"), primary_key=True)
+    sequence: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+
+class RawBatchRecord(Base):
+    __tablename__ = "raw_batch_records"
+    session_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    batch_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    device_id: Mapped[str] = mapped_column(String(64), index=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    canonical_json: Mapped[str] = mapped_column(Text)
+    start_ms: Mapped[int] = mapped_column(Integer)
+    end_ms: Mapped[float] = mapped_column(Float)
+    counts_json: Mapped[str] = mapped_column(Text)
+    missing_json: Mapped[str] = mapped_column(Text)
 

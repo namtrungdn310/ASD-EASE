@@ -1,4 +1,4 @@
-"""Một consumer MQTT; callback chỉ xếp hàng, DB/WS chạy trên event loop ASGI."""
+"""Một consumer MQTT; callback xếp hàng, DB ở worker, WS ở event loop ASGI."""
 import asyncio
 from collections import Counter
 from dataclasses import dataclass, field
@@ -8,16 +8,25 @@ from pathlib import Path
 import queue
 import threading
 import time
+from functools import wraps
+from app.services.async_work import owned_worker
 from fastapi import HTTPException
 import paho.mqtt.client as mqtt
 from pydantic import ValidationError
 from app.core.wire import decode_json
-from app.schemas.control import Ack, Presence, StateRequest
+from app.schemas.control import Ack, Presence, StateRequest, AiResetAck
+from uuid import uuid4
 from app.schemas.ingestion import InboundTelemetry
 from app.services.control_service import apply_ack, lease_command, synchronize
 from app.services.session_service import ensure_automatic_session, expire_sessions
 
 logger = logging.getLogger(__name__)
+
+def reset_serialized(method):
+    @wraps(method)
+    def guarded(self,*args,**kwargs):
+        with self.reset_mutex:return method(self,*args,**kwargs)
+    return guarded
 
 
 class ReceiverLock:
@@ -27,9 +36,10 @@ class ReceiverLock:
     def acquire(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.file = self.path.open("a+b")
-        self.file.seek(0)
-        self.file.write(b"0")
-        self.file.flush()
+        self.file.seek(0, 2)
+        if self.file.tell() == 0:
+            self.file.write(b"0")
+            self.file.flush()
         self.file.seek(0)
         try:
             if __import__("os").name == "nt":
@@ -78,6 +88,8 @@ class MQTTRuntime:
         self.task = None
         self.lock = ReceiverLock(settings.mqtt_lock_file)
         self.stopping = False
+        self.ai_resets = {}
+        self.reset_mutex=threading.RLock()
 
     def _connected(self, client, userdata, flags, reason, properties):
         self.connection_epoch += 1
@@ -176,19 +188,81 @@ class MQTTRuntime:
         # PUBACK không thay ACK nghiệp vụ; DB command vẫn PENDING.
         return True
 
-    def request_ai_reset(self, identity):
+    @reset_serialized
+    def request_ai_reset(self, identity, reset_kind='SAME_SUBJECT', subject_id=None, restart_capture=False, monitoring_id=None):
+        live = self.is_live(identity.device_id)
+        if not live:
+            return False
+        existing=self.ai_resets.get(identity.device_id)
+        if existing and existing['status']=='PENDING' and time.monotonic()<existing['_deadline']:
+            if (existing.get('reset_kind','SAME_SUBJECT')!=reset_kind or existing.get('subject_id')!=subject_id
+                    or existing.get('restart_capture',False)!=restart_capture or existing.get('monitoring_id')!=monitoring_id):
+                raise HTTPException(409,'AI_RESET_BUSY')
+            return self.ai_reset_status(identity.device_id,existing['command_id'])
         payload = {
             "control_version": "1.0",
             "message_type": "AI_RESET",
             "device_id": identity.device_id,
             "data_origin": identity.data_origin,
-            "action": "AI_RESET",
-            "requested_at_ms": int(time.time() * 1000),
+            "boot_id":live.boot_id,"connection_id":live.connection_id,"request_id":live.request_id,
+            "command_id":uuid4().hex,"expires_in_ms":30000,
         }
+        if reset_kind=='NEW_SUBJECT' or restart_capture:
+            if reset_kind=='NEW_SUBJECT' and not subject_id:raise HTTPException(422,'SUBJECT_ID_REQUIRED')
+            payload.update(control_version='1.1',reset_kind=reset_kind)
+        operation={**payload,'subject_id':subject_id,'restart_capture':restart_capture,'monitoring_id':monitoring_id,
+                   'status':'PENDING','_deadline':live.synced_at+30,
+                   'expires_at_epoch':time.time()+max(0,live.synced_at+30-time.monotonic())}
+        if payload['control_version']=='1.1':
+            from app.services.measurement_operations import prepare_reset
+            prepare_reset(self.session_factory,identity.device_id,operation)
+        self.ai_resets[identity.device_id]=operation
         if not self.publish(identity, "ai/reset", payload):
+            operation['status']='DISPATCH_FAILED'
+            if payload['control_version']=='1.1':
+                from app.services.measurement_operations import finish_failed_reset
+                finish_failed_reset(self.session_factory,identity.device_id,operation)
             return False
         self.counters["ai_reset_dispatched"] += 1
-        return True
+        return self.ai_reset_status(identity.device_id,payload['command_id'])
+
+    @reset_serialized
+    def ai_reset_status(self,device_id,command_id):
+        pending=self.ai_resets.get(device_id)
+        if not pending or pending['command_id']!=command_id:
+            raise HTTPException(404,'AI_RESET_NOT_FOUND')
+        if pending['status']=='PENDING' and time.monotonic()>=pending['_deadline']:
+            pending['status']='TIMED_OUT'
+            if pending['control_version']=='1.1':
+                from app.services.measurement_operations import finish_failed_reset
+                finish_failed_reset(self.session_factory,device_id,pending)
+        return {k:pending[k] for k in ('device_id','command_id','status','measurement_id') if k in pending}
+
+    @reset_serialized
+    def ai_reset_ack(self,identity,ack):
+        pending=self.ai_resets.get(identity.device_id)
+        live=self.is_live(identity.device_id)
+        if not pending:
+            raise HTTPException(409,'AI_RESET_EXPIRED')
+        if any(pending[k]!=getattr(ack,k) for k in ('command_id','boot_id','connection_id','request_id')):
+            raise HTTPException(409,'AI_RESET_CONFLICT')
+        if pending['status']=='APPLIED':
+            if pending.get('measurement_id')!=ack.measurement_id or pending.get('reset_kind')!=ack.reset_kind:
+                raise HTTPException(409,'AI_RESET_CONFLICT')
+            return  # QoS1 delivery is at least once; never reset alerts twice.
+        if not live or pending['status']!='PENDING' or time.monotonic()>=pending['_deadline']:
+            raise HTTPException(409,'AI_RESET_EXPIRED')
+        if (live.boot_id,live.connection_id)!=(ack.boot_id,ack.connection_id):
+            raise HTTPException(409,'AI_RESET_CONFLICT')
+        if pending['control_version']!=ack.control_version or pending.get('reset_kind')!=ack.reset_kind:
+            raise HTTPException(409,'AI_RESET_CONFLICT')
+        if ack.control_version=='1.1':
+            from app.services.measurement_operations import apply_reset
+            apply_reset(self.session_factory,identity.device_id,pending,ack.measurement_id)
+            pending['measurement_id']=ack.measurement_id
+        from app.services.teacher_alert_service import teacher_alert_manager
+        teacher_alert_manager.reset_device(identity.device_id)
+        pending['status']='APPLIED'
 
     def is_live(self, device_id):
         live = self.live.get(device_id)
@@ -232,11 +306,13 @@ class MQTTRuntime:
             live = self.is_live(identity.device_id)
             if identity.transport != "mqtt" or not live or time.monotonic() - live.last_dispatch < 1:
                 continue
-            with self.session_factory() as db:
-                if ensure_automatic_session(db, identity, live.boot_id, self.settings):
-                    self.counters["automatic_session_created"] += 1
-            with self.session_factory() as db:
-                command = lease_command(db, identity, live.boot_id, live.connection_id, live.request_id)
+            def prepare_command():
+                with self.session_factory() as db:
+                    if ensure_automatic_session(db, identity, live.boot_id, self.settings):
+                        self.counters["automatic_session_created"] += 1
+                with self.session_factory() as db:
+                    return lease_command(db, identity, live.boot_id, live.connection_id, live.request_id)
+            command = await owned_worker(prepare_command)
             if command:
                 self.publish(identity, "command", command.model_dump(mode="json"))
             live.last_dispatch = time.monotonic()
@@ -256,10 +332,13 @@ class MQTTRuntime:
         if (data.get("device_id"), data.get("data_origin")) != (identity.device_id, identity.data_origin):
             raise HTTPException(403, "IDENTITY_MISMATCH")
         if suffix == "state/request":
-            response = self.sync(identity, StateRequest.model_validate(data))
+            response = await owned_worker(self.sync, identity, StateRequest.model_validate(data))
             self.publish(identity, "state/response", response.model_dump(mode="json"))
         elif suffix == "ack":
-            self.ack(identity, Ack.model_validate(data))
+            if data.get('message_type')=='AI_RESET_ACK':
+                await owned_worker(self.ai_reset_ack, identity, AiResetAck.model_validate(data))
+            else:
+                await owned_worker(self.ack, identity, Ack.model_validate(data))
         elif suffix == "telemetry":
             telemetry = InboundTelemetry.model_validate(data)
             with self.session_factory() as db:
@@ -298,8 +377,10 @@ class MQTTRuntime:
                     finally:
                         self.inbox.task_done()
                 if time.monotonic() - last_tick >= 0.25:
-                    with self.session_factory() as db:
-                        expire_sessions(db)
+                    def expire():
+                        with self.session_factory() as db:
+                            expire_sessions(db)
+                    await owned_worker(expire)
                     await self.dispatch()
                     last_tick = time.monotonic()
                 await asyncio.sleep(0.02)

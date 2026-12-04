@@ -1,0 +1,57 @@
+{
+  "format": "prospective-device-study-v2-plan",
+  "status": "PROPOSED_BEFORE_NEW_COLLECTION",
+  "actual_new_participants": 0,
+  "actual_new_captures": 0,
+  "purpose": "Test device-domain transfer using independently labeled participants; do not manufacture a successful field result",
+  "current_production_changed": false,
+  "threshold_numeric_ranking": "Use exact count-based Fraction scores for cohort/person balanced accuracy, F2 and macro F1; then distance to 0.5 and lower-threshold tie break. Do not rank tied scores using unordered float sums. Frozen v1 artifacts are unchanged",
+  "historical_test": "Already inspected; retain original v1 artifacts and acknowledge exposure. Immediate v2 ablations use old train/validation only; do not score candidates on the old test",
+  "development_feature_ablations": {
+    "A_reference32": {"base_feature_version": "shared-stress-1hz-v1", "exclude": [], "expected_count": 32},
+    "B_no_direct_availability29": {
+      "base_feature_version": "shared-stress-1hz-v1",
+      "exclude": ["hr_observed_bins", "hr_observed_ratio", "gsr_change_observed_ratio"],
+      "expected_count": 29,
+      "limitation": "Imputation patterns may still encode availability; removing explicit columns does not prove source invariance"
+    },
+    "C_no_availability_or_absolute_gsr22": {
+      "base_feature_version": "shared-stress-1hz-v1",
+      "exclude": ["hr_observed_bins", "hr_observed_ratio", "gsr_change_observed_ratio", "gsr_change_mean", "gsr_change_min", "gsr_change_max", "gsr_change_median", "gsr_change_q25", "gsr_change_q75", "gsr_change_energy"],
+      "expected_count": 22,
+      "limitation": "Remaining GSR variability still depends on sensor gain and acquisition protocol; physiological equivalence is not established"
+    }
+  },
+  "training_rules": [
+    "Use versioned train-only grouped CV, with preprocessing fitted within each train fold",
+    "Choose models, calibration and thresholds with development train/validation only",
+    "Preserve quality/availability for diagnostics and UI; this plan does not add a live prediction gate",
+    "No relabeling, duplication or oversampling of a field test person to claim independent evidence",
+    "No firmware or production threshold changes without a separate validated deployment decision"
+  ],
+  "collection_pilot": {
+    "target_new_people": 12,
+    "planned_roles": {"development_train": 6, "validation": 3, "new_holdout_test": 3},
+    "sample_size_is_pilot_not_statistical_power_guarantee": true,
+    "registration": "Use real consented pseudonymous IDs. Freeze seeded person-level role allocation before reading labels or model outcomes; no synthetic participant IDs are actual captures",
+    "identity": "Keep one pseudonymous ID per real person across visits; independently held-out people must not overlap old REAL/THCS or development participants",
+    "sessions": "A new wearer needs a separate recording/session; all sessions of one person stay in the same role. Shared sessions remain connected, never renamed merely to bypass grouping",
+    "baseline_rest_seconds_planned": 120,
+    "observed_condition_seconds_planned": 180,
+    "durations_are_engineering_pilot_choices_not_proven_optimal": true,
+    "baseline_is_collection_metadata_not_live_startup_gate": true,
+    "conditions": "Seek within-person observations of both independently assessed states when naturally available; record non-stress activity as a motion control when appropriate. Do not manufacture or provoke a stress state just to fill a label",
+    "labels": "Record time interval, independent evidence source, observation/self-report method and review status. Unclear labels stay pending. Planned rest/activity phase alone does not automatically determine the binary label",
+    "prohibited_label_sources": ["AI probability", "HR threshold", "GSR threshold", "ASD diagnosis", "sex", "participant name"],
+    "minimum_existing_stream": ["timestamp_ms", "hr_bpm", "gsr_raw", "ax", "ay", "az", "gx", "gy", "gz"],
+    "missing_data": "Preserve nulls, actual timestamps, gaps and raw originals; do not interpolate to claim high-rate raw samples",
+    "additional_provenance": ["device_id", "session_id", "boot_id_if_available", "firmware_version", "feature_version", "sensor_placement", "GSR_gain_setting_or_unknown", "ADC_calibration_status", "nominal_vs_observed_rates", "baseline_interval", "label_interval", "label_method", "label_review_status"],
+    "raw_ppg": "Record RED/IR and fresh-beat metadata only if supported by the actual acquisition path. Otherwise state unavailable; existing 1 Hz captures cannot reconstruct them",
+    "storage": "Export new captures to a dated local bundle under ai/data/collected/prospective/; do not overwrite raw_captures.jsonl or frozen v1 source/model artifacts"
+  },
+  "evaluation": {
+    "new_test_access": "Only after development selection/threshold is frozen; no repeated test-driven selection",
+    "reporting": ["both-label support per participant", "per-source metrics", "stress recall", "false positives", "calibration", "participant/session uncertainty", "latency and resources"],
+    "field_stress_absent_or_single_person": "Report insufficiency explicitly; do not use a large number of overlapping windows as a substitute for independent positive participants"
+  }
+}

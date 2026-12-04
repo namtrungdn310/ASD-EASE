@@ -4,6 +4,8 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:stop": "node scripts/dev.mjs --stop",
+    "pwa:setup": "node scripts/pwa-setup.mjs",
+    "pwa:doctor": "node scripts/pwa-doctor.mjs",
     "device:flash": "node scripts/device-flash.mjs"
   },
   "engines": { "node": ">=22" }

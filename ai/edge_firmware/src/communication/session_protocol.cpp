@@ -84,7 +84,53 @@ std::string telemetryJson(const ReadingSnapshot& s, uint64_t now, uint64_t times
   if (!validId(device) || (!session.empty() && !validId(session)) || timestamp > kMaxInteger ||
       (origin != "DEVICE" && origin != "SYNTHETIC") || firmware.empty() || firmware.size() > 64) return {};
   JsonDocument d;
-  d["schema_version"] = s.hasMetricQuality ? "1.2" : "1.1";
+  const auto snapshotElapsed=now>=s.capturedAtMs?now-s.capturedAtMs:0;
+  const bool graceExpired=s.hasAiLifecycle && s.aiGraceRemainingMs>0 && snapshotElapsed>=s.aiGraceRemainingMs;
+  d["schema_version"] = s.hasMetricQuality ? "1.3" : "1.1";
+  if (s.hasMetricQuality) {
+    if((s.inferenceSequence && s.hasModelPrediction) || s.hasAiLifecycle) {
+      auto meta=d["inference"].to<JsonObject>();
+      meta["sequence"]=s.inferenceSequence;
+      meta["evaluated_at_boot_ms"]=s.inferenceAtBootMs;
+      meta["nominal_window_ms"]=60000;
+      meta["feature_version"]=s.featureVersion;
+      meta["policy_version"]=s.policyVersion;
+      if(!graceExpired && std::isfinite(s.rawProbability) && s.rawProbability>=0)meta["raw_probability"]=s.rawProbability;
+      else meta["raw_probability"]=nullptr;
+      if(!graceExpired && std::isfinite(s.calibratedProbability) && s.calibratedProbability>=0)meta["calibrated_probability"]=s.calibratedProbability;
+      else meta["calibrated_probability"]=nullptr;
+      meta["reason_code"]=s.inferenceReason;
+      if(!graceExpired && s.explanation.available && s.inferenceSequence && s.hasModelPrediction &&
+          std::isfinite(s.rawProbability) && s.rawProbability>=0){
+        auto explanation=meta["explanation"].to<JsonObject>();
+        explanation["version"]=1;explanation["method"]="lr-logit-v1";
+        explanation["bias"]=s.explanation.bias;
+        explanation["hr"]=s.explanation.effects[0];explanation["gsr"]=s.explanation.effects[1];
+        explanation["motion"]=s.explanation.effects[2];explanation["availability"]=s.explanation.effects[3];
+      }
+      if(s.hasAiLifecycle){
+        auto life=meta["lifecycle"].to<JsonObject>();
+        life["version"]=s.aiLifecycleVersion;life["window_seconds"]=graceExpired?0:s.aiWindowSeconds;
+        life["next_inference_ms"]=!graceExpired && s.aiNextInferenceMs>snapshotElapsed?s.aiNextInferenceMs-snapshotElapsed:0;
+        life["grace_remaining_ms"]=s.aiGraceRemainingMs>snapshotElapsed?s.aiGraceRemainingMs-snapshotElapsed:0;
+        life["observed_at_boot_ms"]=now;life["tier"]=graceExpired?"NONE":s.aiTier;
+        life["window_end_boot_ms"]=graceExpired?0:s.aiWindowEndBootMs;
+        if(s.aiLifecycleVersion==3){
+          life["measurement_id"]=std::to_string(s.aiMeasurementId);
+          life["measurement_state"]=graceExpired?"WAITING":s.aiMeasurementState;
+          life["reset_reason"]=s.aiResetReason;
+          const auto end=graceExpired?0:s.aiWindowEndBootMs;
+          life["window_start_boot_ms"]=end>=60000?end-60000:0;
+          if(s.hrMeasuredAtBootMs && s.hrMeasuredAtBootMs<=now)life["hr_measured_at_boot_ms"]=s.hrMeasuredAtBootMs;
+          else life["hr_measured_at_boot_ms"]=nullptr;
+          if(!graceExpired && s.policyProbabilityPpm>=0)life["probability_ppm"]=s.policyProbabilityPpm;
+          else life["probability_ppm"]=nullptr;
+          if(!graceExpired && s.modelClass>=0)life["model_class"]=s.modelClass;
+          else life["model_class"]=nullptr;
+        }
+      }
+    } else d["inference"]=nullptr;
+  }
   d["device_id"] = device;
   optionalId(d.as<JsonObject>(), "session_id", session);
   d["timestamp_ms"] = timestamp;
@@ -144,8 +190,12 @@ std::string telemetryJson(const ReadingSnapshot& s, uint64_t now, uint64_t times
   bool calibrating = (s.gsrCalibrating && gsrFresh) || (s.imuCalibrating && fresh(s.imuAgeMs, s.capturedAtMs, now, 1000));
   if (s.hasModelPrediction && s.modelVersion && s.modelVersion[0] && std::string(s.modelVersion) != "none") {
     d["model_version"] = s.modelVersion;
-    if (std::isfinite(s.predictionProbability) && s.predictionProbability >= 0.0f && s.predictionProbability <= 1.0f) {
-      const float prob = std::round(s.predictionProbability * 1000.0f) / 1000.0f;
+    if(graceExpired){
+      d["prediction"]["probability"]=nullptr;
+      d["prediction"]["state"]="UNCERTAIN";
+    } else if (std::isfinite(s.predictionProbability) && s.predictionProbability >= 0.0f && s.predictionProbability <= 1.0f) {
+      const float prob = s.aiLifecycleVersion==3 ? float(s.policyProbabilityPpm)/1000000.f :
+          std::round(s.predictionProbability * 1000.0f) / 1000.0f;
       d["prediction"]["probability"] = prob;
       d["prediction"]["state"] = (s.predictionState && s.predictionState[0])
           ? s.predictionState
@@ -193,6 +243,7 @@ void SessionProtocol::connected(const std::string& connection, uint64_t now) {
 }
 void SessionProtocol::disconnected() {
   connected_ = synced_ = confirmed_ = hasRequest_ = false;
+  resetId_.clear(); resetRequest_.clear(); resetRequested_=false;
   outgoing_.clear(); outgoingBytes_ = 0;
   externalCount_ = externalBytes_ = 0;
 }
@@ -215,6 +266,10 @@ void SessionProtocol::appendAck(JsonObject d, const Cached& ack) const {
   d["session_id"] = ack.session; d["action"] = ack.action; d["result"] = ack.result; d["timestamp_ms"] = ack.timestamp;
   if (ack.reason.empty()) d["reason"] = nullptr; else d["reason"] = ack.reason;
   if (ack.result != "STOPPED") d["final_summary"] = nullptr;
+  else if(!ack.rawSummary.empty()){
+    JsonDocument summary;deserializeJson(summary,ack.rawSummary);
+    d["final_summary"].set(summary.as<JsonObjectConst>());
+  }
   else {
     JsonObject summary = d["final_summary"].to<JsonObject>();
     summary["cutoff_timestamp_ms"] = 0; summary["final_batch_id"] = nullptr;
@@ -230,6 +285,7 @@ void SessionProtocol::sendAck(const Cached& ack) {
   JsonDocument d; appendAck(d.to<JsonObject>(), ack); emit("ack", d);
 }
 void SessionProtocol::tick(uint64_t now) {
+  if (connected_ && !resetId_.empty() && resetId_==appliedResetId_) completeAiReset();
   if (!connected_ || now < nextSync_) return;
   std::string next = ids_();
   if (!validId(next)) { fail("INVALID_REQUEST_ID"); return; }
@@ -271,9 +327,14 @@ bool SessionProtocol::command(JsonObjectConst d, uint64_t now) {
   if (action == "START") {
     if (profile["ppg_hz"].as<uint32_t>() != profile_.ppg || profile["imu_hz"].as<uint32_t>() != profile_.imu || profile["gsr_hz"].as<uint32_t>() != profile_.gsr) ack.reason = "PROFILE_UNSUPPORTED";
     else if (state_ == "RECORDING") ack.reason = "BUSY";
+    else if(rawStart_ && !rawStart_(now,ack.session.c_str()))ack.reason="BUSY";
     else { state_ = "RECORDING"; session_ = ack.session; epoch_ = now; ++starts_; ack.result = "STARTED"; }
   } else if (!session_.empty() && ack.session != session_ && state_ == "RECORDING") ack.reason = "SESSION_NOT_ACCEPTING";
-  else { state_ = "STOPPED"; session_ = ack.session; ack.result = "STOPPED"; }
+  else {
+    if(rawStop_ && session_==ack.session){ack.rawSummary=rawStop_(now);JsonDocument summary;deserializeJson(summary,ack.rawSummary);
+      ack.timestamp=summary["cutoff_timestamp_ms"] | uint64_t(0);}
+    state_ = "STOPPED"; session_ = ack.session; ack.result = "STOPPED";
+  }
   generation_ = ack.generation;
   cache_[cacheIndex_] = ack; lastIndex_ = cacheIndex_; cacheIndex_ = (cacheIndex_ + 1) % cache_.size();
   hasAck_ = true; confirmed_ = false; sendAck(ack); nextSync_ = now;
@@ -299,7 +360,7 @@ bool SessionProtocol::response(JsonObjectConst d, uint64_t now) {
       ((ack.result == "STARTED" && (state == "RECORDING" || state == "STOPPING")) ||
        (ack.result == "STOPPED" && (state == "STOPPED" || state == "STOPPING")) || ack.result == "REJECTED");
   }
-  if (state == "ABORTED" && state_ == "RECORDING") { state_ = "STOPPED"; confirmed_ = false; nextSync_ = now; }
+  if (state == "ABORTED" && state_ == "RECORDING") { if(rawStop_)rawStop_(now);state_ = "STOPPED"; confirmed_ = false; nextSync_ = now; }
   else if (state == "ABORTED" && state_ == "STOPPED" && d["error_code"].isNull()) confirmed_ = true;
   if (!d["pending_command"].isNull()) {
     if (!d["error_code"].isNull() && text(d["pending_command"]["action"]) != "STOP") return fail("SESSION_NOT_ACCEPTING");
@@ -314,7 +375,39 @@ bool SessionProtocol::receive(const std::string& suffix, const std::string& payl
   if (!parseObject(payload, d)) return fail("MALFORMED_JSON");
   if (suffix == "command") return command(d.as<JsonObjectConst>(), now);
   if (suffix == "state/response") return response(d.as<JsonObjectConst>(), now);
+  if (suffix == "ai/reset") return resetCommand(d.as<JsonObjectConst>(),now);
   return fail("TOPIC_NOT_ALLOWED");
+}
+bool SessionProtocol::resetCommand(JsonObjectConst d,uint64_t now){
+  const bool extended=text(d["control_version"])=="1.1";
+  const bool shape=extended?keys(d,{"control_version","message_type","device_id","data_origin","boot_id","connection_id","request_id","command_id","expires_in_ms","reset_kind"}):
+      keys(d,{"control_version","message_type","device_id","data_origin","boot_id","connection_id","request_id","command_id","expires_in_ms"});
+  const std::string kind=extended?text(d["reset_kind"]):"SAME_SUBJECT";
+  const bool identity=text(d["device_id"])==device_ && text(d["data_origin"])==origin_ &&
+      text(d["boot_id"])==boot_ && text(d["connection_id"])==connection_;
+  if(!shape || (extended?!identity:!header(d)) || (kind!="SAME_SUBJECT"&&kind!="NEW_SUBJECT") ||
+      text(d["message_type"])!="AI_RESET" || !validId(text(d["command_id"])) ||
+      !integer(d["expires_in_ms"],1,30000))return fail("SCHEMA_INVALID");
+  if(!authorized(now) || text(d["request_id"])!=request_ || now<sentAt_ ||
+      now-sentAt_>=d["expires_in_ms"].as<uint64_t>())return fail("LEASE_EXPIRED");
+  const auto id=text(d["command_id"]);
+  if(!resetId_.empty() && resetId_!=id)return fail("BUSY");
+  if(resetId_==id)return kind==resetKind_?true:fail("COMMAND_CONFLICT");
+  if(appliedResetId_==id && kind!=appliedResetKind_)return fail("COMMAND_CONFLICT");
+  resetId_=id;resetRequest_=request_;resetKind_=kind;resetV11_=extended;
+  if(appliedResetId_==id){completeAiReset();return true;}
+  resetRequested_=true;return true;
+}
+void SessionProtocol::completeAiReset(uint64_t measurementId){
+  if(resetId_.empty())return;
+  if(measurementId)appliedMeasurementId_=measurementId;
+  if(resetV11_ && !appliedMeasurementId_)return;
+  appliedResetId_=resetId_; // Sensing applied it, even if the outbound budget is full.
+  appliedResetKind_=resetKind_;
+  JsonDocument d;envelope(d,"AI_RESET_ACK");d["command_id"]=resetId_;
+  d["request_id"]=resetRequest_;d["result"]="APPLIED";
+  if(resetV11_){d["control_version"]="1.1";d["reset_kind"]=resetKind_;d["measurement_id"]=std::to_string(appliedMeasurementId_);}
+  if(emit("ack",d)){resetId_.clear();resetRequested_=false;}
 }
 bool SessionProtocol::telemetry(const ReadingSnapshot& s, uint64_t now, Outbound& output) const {
   if (!authorized(now)) return false;

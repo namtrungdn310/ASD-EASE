@@ -8,7 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 from firmware_native import NativeFirmware
-from app.schemas.control import Ack, Presence, StateRequest, StateResponse
+from app.schemas.control import Ack, Presence, StateRequest, StateResponse, AiResetAck
 from app.schemas.ingestion import InboundTelemetry
 
 
@@ -32,6 +32,7 @@ class FirmwareProtocolTests(unittest.TestCase):
             Presence.model_validate(result["will"])
         for packet in result.get("out", []):
             model = {"ack": Ack, "state/request": StateRequest, "presence": Presence}[packet["suffix"]]
+            if packet['payload'].get('message_type')=='AI_RESET_ACK':model=AiResetAck
             model.model_validate(packet["payload"])
             self.assertLessEqual(len(json.dumps(packet["payload"]).encode()), 4096)
             self.assertEqual(packet["qos"], 1)
@@ -71,6 +72,43 @@ class FirmwareProtocolTests(unittest.TestCase):
         self.call("disconnect")
         self.assertFalse(self.call("telemetry", 11, snapshot=self.fresh_snapshot())["accepted"])
 
+    def test_ai_reset_applies_once_and_ack_retries_after_queue_pressure(self):
+        payload={key:self.request[key] for key in ('control_version','device_id','data_origin','boot_id','connection_id','request_id')}
+        payload.update(message_type='AI_RESET',command_id='RESET-NATIVE',expires_in_ms=30000)
+        self.assertTrue(self.call('receive',10,suffix='ai/reset',payload=payload)['accepted'])
+        self.assertEqual(self.call('receive',11,suffix='ai/reset',payload=payload)['out'],[])
+        self.assertTrue(self.call('take_ai_reset',12)['reset_requested'])
+        self.assertFalse(self.call('take_ai_reset',13)['reset_requested'])
+        self.call('budget',14,count=8,bytes=32768)
+        self.assertEqual(self.call('complete_ai_reset',15)['out'],[])
+        self.call('budget',16,count=0,bytes=0)
+        ack=self.call('tick',17)['out'][0]['payload']
+        self.assertEqual(ack['message_type'],'AI_RESET_ACK')
+        self.assertEqual(ack['result'],'APPLIED')
+        again=self.call('receive',18,suffix='ai/reset',payload=payload)
+        self.assertEqual(again['out'][0]['payload'],ack)
+        self.assertFalse(self.call('take_ai_reset',19)['reset_requested'])
+        payload['connection_id']='OLD-CONNECTION'
+        self.assertFalse(self.call('receive',20,suffix='ai/reset',payload=payload)['accepted'])
+
+    def test_ai_reset_retained_and_expired_are_never_applied(self):
+        payload={key:self.request[key] for key in ('control_version','device_id','data_origin','boot_id','connection_id','request_id')}
+        payload.update(message_type='AI_RESET',command_id='RESET-NATIVE',expires_in_ms=100)
+        self.assertFalse(self.call('receive',10,suffix='ai/reset',payload=payload,retain=True)['accepted'])
+        self.assertFalse(self.call('receive',100,suffix='ai/reset',payload=payload)['accepted'])
+        self.assertFalse(self.call('take_ai_reset',101)['reset_requested'])
+
+    def test_new_wearer_reset_requires_completed_measurement_and_cannot_change_kind(self):
+        payload={key:self.request[key] for key in ('control_version','device_id','data_origin','boot_id','connection_id','request_id')}
+        payload.update(control_version='1.1',message_type='AI_RESET',command_id='WEARER-RESET',expires_in_ms=30000,reset_kind='NEW_SUBJECT')
+        self.assertTrue(self.call('receive',10,suffix='ai/reset',payload=payload)['accepted'])
+        self.assertTrue(self.call('take_ai_reset',11)['reset_requested'])
+        self.assertEqual(self.call('complete_ai_reset',12)['out'],[])
+        ack=self.call('complete_ai_reset',13,measurement_id=9)['out'][0]['payload']
+        self.assertEqual((ack['control_version'],ack['reset_kind'],ack['measurement_id']),('1.1','NEW_SUBJECT','9'))
+        self.assertEqual(self.call('receive',14,suffix='ai/reset',payload=payload)['out'][0]['payload'],ack)
+        self.assertFalse(self.call('receive',15,suffix='ai/reset',payload=payload|{'reset_kind':'SAME_SUBJECT'})['accepted'])
+
     def test_start_requires_application_confirmation(self):
         result = self.command()
         self.assertEqual(result["state"], "RECORDING")
@@ -80,6 +118,18 @@ class FirmwareProtocolTests(unittest.TestCase):
         frame = self.call("telemetry", 1010, snapshot=self.fresh_snapshot())["telemetry"]
         self.assertEqual(frame["timestamp_ms"], 1000)
         self.assertEqual(frame["session_id"], "SESSION-NATIVE")
+
+    def test_raw_stop_freezes_summary_and_uses_cutoff_as_ack_timestamp(self):
+        summary={'cutoff_timestamp_ms':1200,'final_batch_id':1,'total_generated_batches':2,'dropped_batches':0,
+            'slot_counts':{'ppg':60,'imu':60,'gsr':24},'missing_samples':{'ppg':0,'imu':0,'gsr':0},
+            'dropped_batch_ranges':[],'loss_ranges_truncated':False,'raw_recording_enabled':True}
+        self.call('raw_config',summary=summary)
+        self.command();self.confirm_start()
+        stopped=self.command(now=1260,generation=2,action='STOP')
+        ack=stopped['out'][0]['payload']
+        self.assertEqual(ack['final_summary'],summary)
+        self.assertEqual(ack['timestamp_ms'],1200)
+        self.assertEqual(self.call('receive',1300,suffix='command',payload=self.last_command)['out'][0]['payload'],ack)
 
     def test_duplicate_start_does_not_reset_epoch(self):
         self.command()

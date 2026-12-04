@@ -47,3 +47,21 @@
 #ifndef ASD_SERIAL_DIAGNOSTICS
 #define ASD_SERIAL_DIAGNOSTICS 1
 #endif
+#ifndef ASD_RAW_ENABLED
+#define ASD_RAW_ENABLED 1
+#endif
+#ifndef BACKEND_HOST
+#define BACKEND_HOST MQTT_BROKER_HOST
+#endif
+#ifndef BACKEND_PORT
+#define BACKEND_PORT 8002
+#endif
+#ifndef DEVICE_HTTP_TOKEN
+#define DEVICE_HTTP_TOKEN ""
+#endif
+#ifndef BACKEND_USE_TLS
+#define BACKEND_USE_TLS 0
+#endif
+#ifndef BACKEND_CA_CERT
+#define BACKEND_CA_CERT ""
+#endif

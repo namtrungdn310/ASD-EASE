@@ -12,6 +12,29 @@ class WireModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
+class AiResetAck(WireModel):
+    control_version: Literal['1.0', '1.1']
+    message_type: Literal['AI_RESET_ACK']
+    device_id: Identifier
+    data_origin: Literal['DEVICE','SYNTHETIC']
+    boot_id: Identifier
+    connection_id: Identifier
+    request_id: Identifier
+    command_id: Identifier
+    result: Literal['APPLIED']
+    reset_kind: Literal['SAME_SUBJECT','NEW_SUBJECT'] | None = None
+    measurement_id: Identifier | None = None
+
+    @model_validator(mode='after')
+    def reset_version(self):
+        if self.control_version=='1.1':
+            if self.reset_kind is None or self.measurement_id is None:
+                raise ValueError('Reset 1.1 requires kind and applied measurement')
+        elif self.reset_kind is not None or self.measurement_id is not None:
+            raise ValueError('Reset 1.0 does not carry measurement identity')
+        return self
+
+
 class AcquisitionProfile(WireModel):
     ppg_hz: Annotated[int, Field(strict=True, ge=1, le=1000)] = 50
     imu_hz: Annotated[int, Field(strict=True, ge=1, le=1000)] = 50

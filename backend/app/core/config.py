@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     cookie_secret: SecretStr = SecretStr("")
     cookie_secure: bool = True
     allow_insecure_local: bool = False
+    teacher_session_seconds: int = Field(default=604800, ge=3600, le=2592000)
+    web_push_enabled: bool = False
+    web_push_private_key_file: Path | None = None
+    web_push_subject: str = ""
+    web_push_ttl_seconds: int = Field(default=60, ge=10, le=300)
+    pwa_public_origin: str = ""
     mqtt_enabled: bool = False
     auto_session_enabled: bool = False
     auto_session_device_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -32,6 +38,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def credentials_and_tls(self):
+        import re
+        if self.web_push_enabled and (not self.web_push_private_key_file or not re.fullmatch(r'mailto:[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+', self.web_push_subject)):
+            raise ValueError("Web Push cần khóa VAPID local và email liên hệ dạng mailto:")
+        if self.pwa_public_origin:
+            from urllib.parse import urlsplit
+            origin = urlsplit(self.pwa_public_origin)
+            if origin.scheme != "https" or not origin.hostname or origin.username or origin.password or origin.path not in ("", "/") or origin.query or origin.fragment:
+                raise ValueError("PWA_PUBLIC_ORIGIN phải là origin HTTPS, không chứa path/query")
         if self.auto_session_enabled and not self.auto_session_device_id:
             raise ValueError("Tự mở phiên cần AUTO_SESSION_DEVICE_ID rõ ràng")
         for secret in (self.operator_token, self.cookie_secret):

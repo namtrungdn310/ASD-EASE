@@ -47,7 +47,7 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: backend/requirements.txt
-      - run: python -m pip install -r requirements.txt
+      - run: python -m pip install -r requirements.txt -r ../scripts/requirements-local.txt
       - run: python -m pytest -q
 
       - name: Validate HTTP simulator lifecycle and WebSocket transport
@@ -71,8 +71,10 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: ai/requirements.txt
-      - run: python -m pip install -r requirements.txt
+          cache-dependency-path: |
+            ai/requirements.txt
+            ai/requirements-notebooks.txt
+      - run: python -m pip install -r requirements-notebooks.txt
       - run: python -m pytest -q
       - name: Validate offline PPG reference port and benchmark scoring
         working-directory: .
@@ -97,6 +99,13 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare Python for real PWA certificate checks
+        run: |
+          python -m venv ../.venv
+          ../.venv/bin/python -m pip install -r ../backend/requirements.txt -r ../scripts/requirements-local.txt
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -105,6 +114,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: node --test ../scripts/dev-firmware.test.mjs
+      - name: Validate PWA publishing and HTTPS gateway
+        run: node --test ../scripts/pwa-build.test.mjs ../scripts/pwa-gateway.test.mjs
       - run: npm run build
       - run: npm audit --omit=dev
 
@@ -116,12 +127,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install platformio==6.2.0 -r backend/requirements.txt
-      - run: pio run -d ai/edge_firmware -e esp32s3_supermini -e esp32s3_network_check -e esp32s3_serial_check -e esp32s3_hr_tracker
+      # Native feature validation imports the existing offline data pipeline.
+      # Match its pinned research dependencies; never skip the parity check.
+      - run: python -m pip install platformio==6.2.0 -r backend/requirements.txt -r ai/requirements-notebooks.txt
+      - run: pio run -d ai/edge_firmware -e esp32s3_supermini -e esp32s3_network_check -e esp32s3_serial_check -e esp32s3_hr_tracker -e esp32s3_shared_check -e esp32s3_legacy_model -e esp32s3_shared_v1
       - name: Validate shared and compatibility headers
         run: python .github/scripts/check-firmware-headers.py
       - name: Validate WESAD fallback, Kalman, default hybrid and C++ export parity
         run: python scripts/check_edge_ai_integration.py
+      - name: Validate native feature formulas against independent Python reference
+        run: python scripts/check_feature_pipeline.py --report backend/storage/local/feature-parity-ci.json
+      - name: Validate HR recovery and shared32 runtime lifecycle
+        run: |
+          python scripts/check_hr_filter_recovery.py
+          python scripts/check_shared_runtime.py
+          python scripts/check_selected_shared_model.py
+          python scripts/check_alert_policy.py
       - name: Validate PPG FIFO reader with delayed batches and I2C failures
         run: |
           python scripts/check_ppg_acquisition.py
@@ -133,7 +154,9 @@ jobs:
           python scripts/check_ppg_hybrid_driver.py
           python scripts/check_ppg_hybrid_driver.py --tracker
       - name: Validate native firmware C++ protocol and serializer against runtime schemas
-        run: python scripts/check_firmware_protocol.py
+        run: |
+          python scripts/check_firmware_protocol.py
+          python scripts/check_raw_recorder.py
       - name: Validate native firmware C++ via isolated real Mosquitto and backend
         run: python scripts/check_mqtt_integration.py --native-firmware
 

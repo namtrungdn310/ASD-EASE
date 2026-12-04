@@ -1,0 +1,14 @@
+{
+  "model_version": "shared_stress_all15_wesad_refit_v1",
+  "feature_version": "shared-stress-1hz-v1",
+  "model_sha256": "41ac57b18d37b5c2fbc7015604650b34167f8da2b530e5e13f26fea47d87cb90",
+  "refit_lock_sha256": "927dbd755fcd58e14225d04630d0c58cb21f215c51b491a95a4d91ebf5998272",
+  "native_source_sha256": "47394f45c2ada5a6e3392f6cf2077a6f28eb9e5d787fadc38103d08fadd8952e",
+  "header_sha256": "ead81538dd8c4ad845bdd069e3eb51b13b78727e8de1d4dcb4fc35530eafe04c",
+  "input_features": 32,
+  "internal_inputs": 39,
+  "threshold": 0.44,
+  "independent_test_available": false,
+  "recipe_changed": false,
+  "training_performed": false
+}

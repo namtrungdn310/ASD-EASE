@@ -1,4 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useDialogFocus } from '../hooks/useDialogFocus';
+import { CaptureLabelCalendar } from './CaptureLabelCalendar';
+import { CaptureSubjectPicker } from './CaptureSubjectPicker';
+import { captureSlots, captureLabelIntervals, type LabelContexts, type SlotLabels } from '../utils/captureIntervals';
 import {
   fetchDatasetCaptureSummary,
   saveDatasetCapture,
@@ -6,17 +10,12 @@ import {
   type DatasetCaptureRequest,
   type DatasetCaptureResponse,
   type DatasetCaptureSummary,
+  type LabelInterval,
+  type SubjectCatalog,
+  type SubjectGroup,
+  type SubjectSelection,
 } from "../api/datasetCapture";
 import type { PendingDatasetCapture } from "../hooks/useDatasetCapture";
-
-const INITIAL_REAL_SUBJECT_PRESETS = ["REAL_P01", "REAL_P02", "REAL_P03"];
-const SCHOOL_SUBJECT_PRESETS = Array.from({ length: 50 }, (_, index) =>
-  `THCS_HO_NGHINH_${String(index + 1).padStart(3, "0")}`,
-);
-export const DEFAULT_SUBJECT_PRESETS = [
-  ...INITIAL_REAL_SUBJECT_PRESETS,
-  ...SCHOOL_SUBJECT_PRESETS,
-];
 
 const CONTEXT_OPTIONS: Record<0 | 1, Array<{ value: CaptureContext; label: string }>> = {
   0: [
@@ -30,15 +29,11 @@ const CONTEXT_OPTIONS: Record<0 | 1, Array<{ value: CaptureContext; label: strin
 };
 
 function formatCaptureDuration(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds));
+  const s = Math.max(0, Math.ceil(seconds));
   if (s < 60) return `${s} giây`;
   const mins = Math.floor(s / 60);
   const rem = s % 60;
   return rem === 0 ? `${mins} phút` : `${mins} phút ${rem} giây`;
-}
-
-function sanitizeSubjectId(raw: string): string {
-  return raw.trim().replace(/[^A-Za-z0-9_-]/g, "");
 }
 
 export function DataLabelModal({
@@ -48,6 +43,9 @@ export function DataLabelModal({
   onLoadSummary = fetchDatasetCaptureSummary,
   initialSummary = null,
   previewOnly = false,
+  onLoadSubjects,
+  onCreateSchool,
+  initialSubjects = null,
 }: {
   capture: PendingDatasetCapture;
   onClose: () => void;
@@ -55,15 +53,33 @@ export function DataLabelModal({
   onLoadSummary?: () => Promise<DatasetCaptureSummary>;
   initialSummary?: DatasetCaptureSummary | null;
   previewOnly?: boolean;
+  onLoadSubjects?: () => Promise<SubjectCatalog>;
+  onCreateSchool?: (name:string) => Promise<SubjectGroup>;
+  initialSubjects?: SubjectCatalog | null;
 }) {
-  const [label, setLabel] = useState<0 | 1>(0);
-  const [context, setContext] = useState<CaptureContext>("rest");
-  const [subjectId, setSubjectId] = useState<string>(initialSummary?.last_subject_id || "REAL_P01");
-  const [subjectTouched, setSubjectTouched] = useState(false);
+  const [subject, setSubject] = useState<SubjectSelection>({subjectId:capture.wearerSubjectId||'',groupId:'individual',createSubject:false});
+  const [subjectRefresh,setSubjectRefresh]=useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedResult, setSavedResult] = useState<DatasetCaptureResponse | null>(null);
   const [summary, setSummary] = useState<DatasetCaptureSummary | null>(initialSummary);
+  const slots = useMemo(() => captureSlots(capture.samples), [capture.samples]);
+  const [slotLabels, setSlotLabels] = useState<SlotLabels>([]);
+  const [intervalContexts, setIntervalContexts] = useState<LabelContexts>({0:'',1:''});
+  const dialog=useRef<HTMLDivElement>(null);
+  const closeTimer=useRef<number|undefined>(undefined);
+  const alive=useRef(true);
+  const currentCapture=useRef(capture.captureId);currentCapture.current=capture.captureId;
+  const closeRef=useRef(onClose);closeRef.current=onClose;
+  const stableClose=useRef(()=>closeRef.current()).current;
+  useDialogFocus(dialog,stableClose,saving);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;window.clearTimeout(closeTimer.current);};},[]);
+  useEffect(()=>{
+    setSavedResult(null);setError(null);setSaving(false);
+    window.clearTimeout(closeTimer.current);
+    setSubject({subjectId:capture.wearerSubjectId||'',groupId:'individual',createSubject:false});
+    setSlotLabels([]);setIntervalContexts({0:'',1:''});
+  },[capture.captureId]);
 
   useEffect(() => {
     let active = true;
@@ -71,9 +87,6 @@ export function DataLabelModal({
       .then(data => {
         if (!active) return;
         setSummary(data);
-        if (!subjectTouched && data.last_subject_id) {
-          setSubjectId(data.last_subject_id);
-        }
       })
       .catch(() => {
         // Giữ nguyên trạng thái mặc định nếu chưa tải được lịch sử đợt
@@ -81,181 +94,101 @@ export function DataLabelModal({
     return () => {
       active = false;
     };
-  }, [onLoadSummary, capture, subjectTouched]);
+  }, [onLoadSummary, capture.captureId]);
 
-  const currentBatch = summary ? summary.next_batch_number : 1;
+  const currentBatch = capture.displayBatchNumber ?? 1;
   const previousBatch = summary?.previous_batch ?? null;
   const totalSamplesBefore = summary ? summary.total_samples_before : 0;
-  const subjectPresets = Array.from(
-    new Set([...(summary?.known_subject_ids ?? []), ...DEFAULT_SUBJECT_PRESETS]),
-  );
-  const realSubjectPresets = subjectPresets.filter(preset => !preset.startsWith("THCS_HO_NGHINH_"));
-  const schoolSubjectPresets = subjectPresets.filter(preset => preset.startsWith("THCS_HO_NGHINH_"));
-  const sanitizedSubject = sanitizeSubjectId(subjectId);
-  const selectValue = subjectPresets.includes(sanitizedSubject) ? sanitizedSubject : "";
-
-  const handleLabelChange = (nextLabel: 0 | 1) => {
-    setLabel(nextLabel);
-    setContext(CONTEXT_OPTIONS[nextLabel][0].value);
-  };
-
   const handleSubmit = async () => {
     if (previewOnly || saving) return;
-    const cleanedSubject = sanitizeSubjectId(subjectId) || "REAL_P01";
+    const cleanedSubject = subject.subjectId.trim();
+    if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(cleanedSubject)){
+      setError('Chọn người đeo trong danh sách trước khi lưu.');return;
+    }
+    let parts:LabelInterval[];
+    try { parts=captureLabelIntervals(slots,slotLabels,intervalContexts); }
+    catch (failure) { setError((failure as Error).message);return; }
+    if(!parts.length){setError('Tô ít nhất một đoạn đã quan sát.');return;}
+    if(parts.length>100){setError('Tối đa 100 khoảng nhãn sau khi gộp các đoạn liền nhau.');return;}
     setSaving(true);
     setError(null);
+    const requestedCapture=capture.captureId;
     try {
       const result = await onSave({
+        capture_id: capture.captureId,
         device_id: capture.deviceId,
         session_id: capture.sessionId,
         subject_id: cleanedSubject,
-        context,
-        label,
+        subject_group_id:subject.groupId,
+        create_subject:subject.createSubject,
+        context:parts[0].context,
+        label:parts[0].label,
+        intervals:parts,
         samples: capture.samples,
       });
+      if(!alive.current || currentCapture.current!==requestedCapture)return;
       setSavedResult(result);
-      window.setTimeout(onClose, 900);
-    } catch {
-      setError("Không lưu được dữ liệu. Kiểm tra backend rồi thử lại.");
+      closeTimer.current=window.setTimeout(stableClose, 900);
+    } catch (failure) {
+      if(alive.current && currentCapture.current===requestedCapture){
+        if((failure as Error).message?.includes('SUBJECT_CODE_CHANGED_REFRESH')){
+          setError('Mã người mới vừa được dùng. Chọn mã tiếp theo trong danh sách.');setSubjectRefresh(value=>value+1);
+        }else setError("Không lưu được dữ liệu. Kiểm tra backend rồi thử lại.");
+      }
     } finally {
-      setSaving(false);
+      if(alive.current && currentCapture.current===requestedCapture)setSaving(false);
     }
   };
 
   return (
-    <div className="capture-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="capture-modal-title">
-      <div className="capture-modal-card">
+    <div ref={dialog} tabIndex={-1} className="capture-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="capture-modal-title">
+      <div className="capture-modal-card capture-modal-card-calendar">
         <div className="capture-modal-header">
           <h2 id="capture-modal-title" className="capture-modal-title">Gán nhãn dữ liệu vừa thu</h2>
           <span className="capture-batch-badge">{previewOnly ? "Xem trước" : `Đợt ${currentBatch}`}</span>
         </div>
-        <p className="capture-modal-subtitle">
-          {previewOnly
-            ? "Chế độ xem trước offline (chưa kết nối ESP32 — dùng để kiểm tra danh sách đối tượng & biểu mẫu gán nhãn)."
-            : "Đã tự động loại bỏ 60 giây hiệu chuẩn đầu tiên để đảm bảo tín hiệu ổn định."}
-        </p>
 
+        <div className="capture-modal-body">
         <dl className="capture-modal-stats">
           <div>
-            <dt>Thời gian đợt này</dt>
+            <dt>Thời lượng:</dt>
             <dd>{formatCaptureDuration(capture.durationSeconds)}</dd>
           </div>
           <div>
-            <dt>Số mẫu đợt này</dt>
-            <dd>{capture.samples.length} mẫu</dd>
+            <dt>Dữ liệu:</dt>
+            <dd>{capture.samples.length} gói</dd>
           </div>
         </dl>
 
-        <dl className="capture-modal-history">
-          <div>
-            <dt>{previousBatch ? `Đợt trước (Đợt ${previousBatch.batch_number})` : "Đợt trước"}</dt>
-            <dd>
-              {previousBatch
-                ? `${formatCaptureDuration(previousBatch.duration_seconds)} · ${previousBatch.sample_count} mẫu`
-                : "Chưa có"}
-            </dd>
-          </div>
-          <div>
-            <dt>Tổng mẫu đã lưu (trước đợt này)</dt>
-            <dd>{totalSamplesBefore} mẫu</dd>
-          </div>
-        </dl>
+        <CaptureSubjectPicker key={capture.captureId} value={subject} onChange={setSubject}
+          refreshKey={subjectRefresh} onLoad={onLoadSubjects} onCreateSchool={onCreateSchool} initialCatalog={initialSubjects}
+          disabled={saving || savedResult!==null || previewOnly} />
 
-        <div className="capture-modal-row">
-          <div className="capture-modal-field">
-            <label htmlFor="capture-label-select">Nhãn trạng thái</label>
-            <select
-              id="capture-label-select"
-              value={String(label)}
-              disabled={saving || savedResult !== null}
-              onChange={event => handleLabelChange(event.target.value === "1" ? 1 : 0)}
-            >
-              <option value="0">No stress</option>
-              <option value="1">Stress</option>
-            </select>
-          </div>
+        <CaptureLabelCalendar slots={slots} labels={slotLabels} contexts={intervalContexts}
+          contextOptions={CONTEXT_OPTIONS} onChange={setSlotLabels}
+          onContextChange={(label, value) => setIntervalContexts(current => ({...current,[label]:value}))}
+          disabled={saving || savedResult!==null || previewOnly} />
 
-          <div className="capture-modal-field">
-            <label htmlFor="capture-context-select">Ngữ cảnh</label>
-            <select
-              id="capture-context-select"
-              value={context}
-              disabled={saving || savedResult !== null}
-              onChange={event => setContext(event.target.value as CaptureContext)}
-            >
-              {CONTEXT_OPTIONS[label].map(opt => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="capture-modal-field">
-          <label htmlFor="capture-subject-input">Người đeo (Subject ID) · {subjectPresets.length} đối tượng</label>
-          <select
-            id="capture-subject-select"
-            aria-label="Chọn đối tượng có sẵn"
-            value={selectValue}
-            disabled={saving || savedResult !== null}
-            onChange={event => {
-              if (!event.target.value) return;
-              setSubjectTouched(true);
-              setSubjectId(event.target.value);
-            }}
-          >
-            {!selectValue && sanitizedSubject && (
-              <option value="">Tùy chỉnh: {sanitizedSubject}</option>
-            )}
-            <optgroup label={`Đối tượng thực tế (${realSubjectPresets.length})`}>
-              {realSubjectPresets.map(preset => (
-                <option key={preset} value={preset}>{preset}</option>
-              ))}
-            </optgroup>
-            <optgroup label={`THCS Hồ Nghinh (${schoolSubjectPresets.length})`}>
-              {schoolSubjectPresets.map(preset => (
-                <option key={preset} value={preset}>{preset}</option>
-              ))}
-            </optgroup>
-          </select>
-          <input
-            id="capture-subject-input"
-            type="text"
-            value={subjectId}
-            maxLength={32}
-            disabled={saving || savedResult !== null}
-            placeholder="REAL_P01"
-            onChange={event => {
-              setSubjectTouched(true);
-              setSubjectId(event.target.value);
-            }}
-          />
-          <div className="capture-subject-chips" role="group" aria-label="Chọn nhanh người đeo">
-            {subjectPresets.map(preset => (
-              <button
-                key={preset}
-                type="button"
-                className="capture-subject-chip"
-                data-active={sanitizedSubject === preset}
-                disabled={saving || savedResult !== null}
-                onClick={() => {
-                  setSubjectTouched(true);
-                  setSubjectId(preset);
-                }}
-              >
-                {preset}
-              </button>
-            ))}
-          </div>
-        </div>
+        <details className="capture-history-details">
+          <summary tabIndex={0}>Lượt đã lưu</summary>
+          <dl className="capture-modal-history">
+            <div>
+              <dt>Lượt đã lưu gần nhất</dt>
+              <dd>{previousBatch
+                ? `${formatCaptureDuration(previousBatch.duration_seconds)} · ${previousBatch.sample_count} gói`
+                : "Chưa có"}</dd>
+            </div>
+            <div><dt>Tổng dữ liệu trước lượt này</dt><dd>{totalSamplesBefore} gói</dd></div>
+          </dl>
+        </details>
 
         {error && <p className="capture-modal-feedback" role="alert" data-error="true">{error}</p>}
         {savedResult && (
           <p className="capture-modal-feedback" role="status" data-error="false">
-            Đã lưu Đợt {currentBatch} ({savedResult.subject_id}): {savedResult.window_count} cửa sổ ({savedResult.sample_count} mẫu).
+            Đã lưu Đợt {currentBatch} ({savedResult.subject_id}): {savedResult.window_count} cửa sổ ({savedResult.sample_count} gói).
           </p>
         )}
+        </div>
 
         <div className="capture-modal-actions">
           <button type="button" className="capture-btn-secondary" disabled={saving} onClick={onClose}>

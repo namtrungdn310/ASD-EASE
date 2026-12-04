@@ -1,0 +1,1060 @@
+{
+  "format": "paired-family-comparison-v2",
+  "rows": 3854,
+  "components": 20,
+  "selected_family": "logistic",
+  "selection_reason": "HIGHER_PAIRED_GROUP_BALANCED_ACCURACY",
+  "primary_scores": {
+    "logistic": 0.8243909279801264,
+    "extra": 0.7572159882992002
+  },
+  "paired_bootstrap": {
+    "method": "paired component bootstrap within cohort; repeat-averaged person scores",
+    "iterations": 2000,
+    "delta_logistic_minus_extra_ci95": [
+      0.020140873478335347,
+      0.09024489955658138
+    ],
+    "independent_groups_by_cohort": {
+      "legacy": 3,
+      "wesad": 15,
+      "field": 2
+    },
+    "independent_test_claim": false
+  },
+  "independent_test_claim": false,
+  "protocol_sha256": "1abd33294dd3f5eb2fd49aa4a338d43bf45c4e6e6a2f84f60c584fa76c209ccf",
+  "source_plan_sha256": "837ca892884d894b6546ead6b1fa39f7c9a8dd1709b43dabf2a4d89b8c675acb",
+  "comparison_sha256": "a6e5bc6c04467d9c130b8df7be8de541554a03f4fa5c3cce280afe68063cdd07",
+  "protected_files_sha256_lf": {
+    "ai/notebooks/07-shared-data-and-training-protocol.ipynb": "f3559f1adeec1709f455895c9d403e7eb4c4e96527e876d682348c8dbc90066b",
+    "ai/notebooks/08-shared-model-training-validation.ipynb": "1fb11bb12478c887154e485a920af2253023058c52ad4c82e94783e80ff0d19d",
+    "ai/notebooks/09-shared-locked-test-and-performance.ipynb": "160e706b6538f0afabe4826fdbf23edc6cb75760297b106984884da38d246d79",
+    "ai/notebooks/10-shared-native-parity-and-latency.ipynb": "54f9fc71772d968755ed0794a4caf3db3b66d0d50a115c0761bbfc99043b2e9e",
+    "ai/notebooks/11-device-transfer-and-error-diagnostics.ipynb": "0cb841bec33cac6eea8c3db362828687b7ca9212ab6676246d726d67b1502270",
+    "ai/notebooks/12-development-feature-ablation.ipynb": "669a263e766dd4517e06347b764c93850955414724a4a09433bba7adec9b4023",
+    "ai/notebooks/13-final-all-data-refit-and-export.ipynb": "a4e59dc816f813fb2b23a841aaa0d324082438ac81b556c1e4276d7c572bcc9d",
+    "ai/notebooks/14-system-hardening-model-comparison.ipynb": "9390e883b3a9cb5143fc7ed643362db88386b555eaed049c40db086f870cab40",
+    "ai/edge_firmware/include/model_generated_shared_v1.h": "ead81538dd8c4ad845bdd069e3eb51b13b78727e8de1d4dcb4fc35530eafe04c",
+    "ai/edge_firmware/include/model_generated_shared_v1.json": "996a51feb69a8f70eb3980f47fdc97ab18417de37c228dcac8ee017e09378644",
+    "ai/edge_firmware/include/processing/shared_features.h": "b663a4f5fea7ae38e05d632e02036f435b15f9403281119992ed4bc2f02d0890",
+    "ai/edge_firmware/include/processing/hr_stability.h": "3eed5085254d77700759a4ace1d754f56940cb75b3ebdb28cad08e5bb6acb1bb",
+    "ai/edge_firmware/include/MAX30102Sensor.h": "2d2bbb8e48926b0e15f0b5f94c58db5410497b4a9cdfbc2085788f8eb6c304b1",
+    "ai/edge_firmware/include/GSRSensor.h": "6105261be5f4dc32226ebcc67fbcc844166973a95859687ce90d8938d568d476",
+    "ai/edge_firmware/include/MPU6050Sensor.h": "5fb7726749d9a76fbc5fc50d7216700eb2560511d091b54aea481dd0f1b81d75",
+    "ai/edge_firmware/src/sensors/MAX30102Sensor.cpp": "8f542f1947cb3810fa93dccfefc3961fe6f9bccbf8e0853e1b2f69621ffa4acc",
+    "ai/edge_firmware/src/sensors/GSRSensor.cpp": "d1de99253ed46651301cb633b56fb977949e248d5887a456d95723b524c5707e",
+    "ai/edge_firmware/src/sensors/MPU6050Sensor.cpp": "8b975968064631f9b2cc504bdd117aabd634647903be5285378f14230702aff0",
+    "ai/edge_firmware/include/sensor_config.h": "5b2917bfe434fe1145c5ef0cab8639d21f1e2707cebde49575cd5c68af3b75ca",
+    "ai/edge_firmware/include/pins.h": "400796965c9f75363410d396b971d2e673646acdde849f7de704f1da05a502b3"
+  },
+  "repeats": [
+    {
+      "seed": 20261203,
+      "logistic": {
+        "overall": {
+          "rows": 3854,
+          "positive": 1078,
+          "negative": 2776,
+          "accuracy": 0.8329008822003113,
+          "balanced_accuracy": 0.7926522324937311,
+          "macro_f1": 0.7926522324937311,
+          "stress_f1": 0.7012987012987013,
+          "stress_f2": 0.7012987012987013,
+          "stress_recall": 0.7012987012987013,
+          "stress_precision": 0.7012987012987013,
+          "false_positive_rate": 0.11599423631123919,
+          "pr_auc": 0.7321674076083124,
+          "roc_auc": 0.894814685109045,
+          "brier": 0.1271071276008,
+          "log_loss": 0.5215077612343834,
+          "ece_10bins": 0.09680415914310012,
+          "confusion_matrix": [
+            [
+              2454,
+              322
+            ],
+            [
+              322,
+              756
+            ]
+          ]
+        },
+        "by_cohort": {
+          "field": {
+            "rows": 40,
+            "positive": 1,
+            "negative": 39,
+            "accuracy": 0.925,
+            "balanced_accuracy": 0.47435897435897434,
+            "macro_f1": 0.4805194805194805,
+            "stress_f1": 0.0,
+            "stress_f2": 0.0,
+            "stress_recall": 0.0,
+            "stress_precision": 0.0,
+            "false_positive_rate": 0.05128205128205128,
+            "pr_auc": 0.045454545454545456,
+            "roc_auc": 0.46153846153846156,
+            "brier": 0.09808998999025131,
+            "log_loss": 0.31748848342461844,
+            "ece_10bins": 0.14868097489682666,
+            "confusion_matrix": [
+              [
+                37,
+                2
+              ],
+              [
+                1,
+                0
+              ]
+            ],
+            "participants": 12,
+            "participant_balanced_accuracy": 0.8194444444444445
+          },
+          "legacy": {
+            "rows": 707,
+            "positive": 150,
+            "negative": 557,
+            "accuracy": 0.6916548797736917,
+            "balanced_accuracy": 0.6776540993417115,
+            "macro_f1": 0.6277149758454106,
+            "stress_f1": 0.47342995169082125,
+            "stress_f2": 0.5671296296296297,
+            "stress_recall": 0.6533333333333333,
+            "stress_precision": 0.3712121212121212,
+            "false_positive_rate": 0.2980251346499102,
+            "pr_auc": 0.5858823320575114,
+            "roc_auc": 0.749443447037702,
+            "brier": 0.28706277789156565,
+            "log_loss": 1.5123662638493642,
+            "ece_10bins": 0.28906607681638574,
+            "confusion_matrix": [
+              [
+                391,
+                166
+              ],
+              [
+                52,
+                98
+              ]
+            ],
+            "participants": 3,
+            "participant_balanced_accuracy": 0.7885355827920099
+          },
+          "wesad": {
+            "rows": 3107,
+            "positive": 927,
+            "negative": 2180,
+            "accuracy": 0.8638558094625041,
+            "balanced_accuracy": 0.8195872054471859,
+            "macro_f1": 0.8311158085459762,
+            "stress_f1": 0.7567567567567568,
+            "stress_f2": 0.7278761061946902,
+            "stress_recall": 0.7098166127292341,
+            "stress_precision": 0.8103448275862069,
+            "false_positive_rate": 0.07064220183486239,
+            "pr_auc": 0.8831792645641033,
+            "roc_auc": 0.9417154082915196,
+            "brier": 0.09108267982122184,
+            "log_loss": 0.2986637991370545,
+            "ece_10bins": 0.06091117729421732,
+            "confusion_matrix": [
+              [
+                2026,
+                154
+              ],
+              [
+                269,
+                658
+              ]
+            ],
+            "participants": 15,
+            "participant_balanced_accuracy": 0.8170969174342271
+          }
+        },
+        "policy_overall": {
+          "rows": 3854,
+          "positive": 1078,
+          "negative": 2776,
+          "accuracy": 0.8476907109496626,
+          "balanced_accuracy": 0.8009328567685916,
+          "macro_f1": 0.8070362774336817,
+          "stress_f1": 0.7184652278177458,
+          "stress_f2": 0.7040797142319984,
+          "stress_recall": 0.6948051948051948,
+          "stress_precision": 0.7437934458788481,
+          "false_positive_rate": 0.09293948126801153,
+          "pr_auc": 0.7321674076083124,
+          "roc_auc": 0.894814685109045,
+          "brier": 0.1271071276008,
+          "log_loss": 0.5215077612343834,
+          "ece_10bins": 0.09680415914310012,
+          "confusion_matrix": [
+            [
+              2518,
+              258
+            ],
+            [
+              329,
+              749
+            ]
+          ]
+        },
+        "policy_group_balanced_accuracy": 0.8387279548077705,
+        "potential_high_pairs": 75
+      },
+      "extra": {
+        "overall": {
+          "rows": 3854,
+          "positive": 1078,
+          "negative": 2776,
+          "accuracy": 0.7947586922677737,
+          "balanced_accuracy": 0.7488691835130699,
+          "macro_f1": 0.7471033574747517,
+          "stress_f1": 0.6373223292067859,
+          "stress_f2": 0.641735918744229,
+          "stress_recall": 0.6447124304267161,
+          "stress_precision": 0.6300997280145059,
+          "false_positive_rate": 0.14697406340057637,
+          "pr_auc": 0.6500006949698839,
+          "roc_auc": 0.8501364064095641,
+          "brier": 0.15833904965910808,
+          "log_loss": 0.484597143932564,
+          "ece_10bins": 0.135333626810013,
+          "confusion_matrix": [
+            [
+              2368,
+              408
+            ],
+            [
+              383,
+              695
+            ]
+          ]
+        },
+        "by_cohort": {
+          "field": {
+            "rows": 40,
+            "positive": 1,
+            "negative": 39,
+            "accuracy": 0.9,
+            "balanced_accuracy": 0.46153846153846156,
+            "macro_f1": 0.47368421052631576,
+            "stress_f1": 0.0,
+            "stress_f2": 0.0,
+            "stress_recall": 0.0,
+            "stress_precision": 0.0,
+            "false_positive_rate": 0.07692307692307693,
+            "pr_auc": 0.04,
+            "roc_auc": 0.3846153846153846,
+            "brier": 0.12002619629969655,
+            "log_loss": 0.4027462279597905,
+            "ece_10bins": 0.2733831396026068,
+            "confusion_matrix": [
+              [
+                36,
+                3
+              ],
+              [
+                1,
+                0
+              ]
+            ],
+            "participants": 12,
+            "participant_balanced_accuracy": 0.7361111111111112
+          },
+          "legacy": {
+            "rows": 707,
+            "positive": 150,
+            "negative": 557,
+            "accuracy": 0.7779349363507779,
+            "balanced_accuracy": 0.7592040694195092,
+            "macro_f1": 0.7151132499197947,
+            "stress_f1": 0.5813333333333334,
+            "stress_f2": 0.6606060606060606,
+            "stress_recall": 0.7266666666666667,
+            "stress_precision": 0.48444444444444446,
+            "false_positive_rate": 0.20825852782764812,
+            "pr_auc": 0.5671083981436096,
+            "roc_auc": 0.7482465589467384,
+            "brier": 0.24635844122541023,
+            "log_loss": 0.6905667130891842,
+            "ece_10bins": 0.321358978653266,
+            "confusion_matrix": [
+              [
+                441,
+                116
+              ],
+              [
+                41,
+                109
+              ]
+            ],
+            "participants": 3,
+            "participant_balanced_accuracy": 0.8359493878540046
+          },
+          "wesad": {
+            "rows": 3107,
+            "positive": 927,
+            "negative": 2180,
+            "accuracy": 0.7972320566462826,
+            "balanced_accuracy": 0.7497889512385816,
+            "macro_f1": 0.7537980364317676,
+            "stress_f1": 0.6503884572697003,
+            "stress_f2": 0.6393192232162339,
+            "stress_recall": 0.6321467098166127,
+            "stress_precision": 0.6697142857142857,
+            "false_positive_rate": 0.13256880733944953,
+            "pr_auc": 0.7035228037115638,
+            "roc_auc": 0.8841290341735697,
+            "brier": 0.13880342181778235,
+            "log_loss": 0.4387823873330083,
+            "ece_10bins": 0.12024417213424696,
+            "confusion_matrix": [
+              [
+                1891,
+                289
+              ],
+              [
+                341,
+                586
+              ]
+            ],
+            "participants": 15,
+            "participant_balanced_accuracy": 0.7468067041816565
+          }
+        },
+        "policy_overall": {
+          "rows": 3854,
+          "positive": 1078,
+          "negative": 2776,
+          "accuracy": 0.7610275038920602,
+          "balanced_accuracy": 0.6221849887453016,
+          "macro_f1": 0.6339129784573336,
+          "stress_f1": 0.41819330385344283,
+          "stress_f2": 0.3435748391114802,
+          "stress_recall": 0.3070500927643785,
+          "stress_precision": 0.6554455445544555,
+          "false_positive_rate": 0.06268011527377522,
+          "pr_auc": 0.6500006949698839,
+          "roc_auc": 0.8501364064095641,
+          "brier": 0.15833904965910808,
+          "log_loss": 0.484597143932564,
+          "ece_10bins": 0.135333626810013,
+          "confusion_matrix": [
+            [
+              2602,
+              174
+            ],
+            [
+              747,
+              331
+            ]
+          ]
+        },
+        "policy_group_balanced_accuracy": 0.7699238111784491,
+        "potential_high_pairs": 12
+      }
+    },
+    {
+      "seed": 20261204,
+      "logistic": {
+        "overall": {
+          "rows": 3854,
+          "positive": 1078,
+          "negative": 2776,
+          "accuracy": 0.8619615983393877,
+          "balanced_accuracy": 0.8355216726460036,
+          "macro_f1": 0.8309818564554932,
+          "stress_f1": 0.7586206896551724,
+          "stress_f2": 0.7686649503493932,
+          "stress_recall": 0.7755102040816326,
+          "stress_precision": 0.7424511545293073,
+          "false_positive_rate": 0.10446685878962536,
+          "pr_auc": 0.7546657925915299,
+          "roc_auc": 0.9042996423091112,
+          "brier": 0.11989756333390257,
+          "log_loss": 0.5316128236715472,
+          "ece_10bins": 0.08162931961050934,
+          "confusion_matrix": [
+            [
+              2486,
+              290
+            ],
+            [
+              242,
+              836
+            ]
+          ]
+        },
+        "by_cohort": {
+          "field": {
+            "rows": 40,
+            "positive": 1,
+            "negative": 39,
+            "accuracy": 0.9,
+            "balanced_accuracy": 0.46153846153846156,
+            "macro_f1": 0.47368421052631576,
+            "stress_f1": 0.0,
+            "stress_f2": 0.0,
+            "stress_recall": 0.0,
+            "stress_precision": 0.0,
+            "false_positive_rate": 0.07692307692307693,
+            "pr_auc": 0.03571428571428571,
+            "roc_auc": 0.3076923076923077,
+            "brier": 0.10201566366657584,
+            "log_loss": 0.35814042414887204,
+            "ece_10bins": 0.15765059611558632,
+            "confusion_matrix": [
+              [
+                36,
+                3
+              ],
+              [
+                1,
+                0
+              ]
+            ],
+            "participants": 12,
+            "participant_balanced_accuracy": 0.8118686868686869
+          },
+          "legacy": {
+            "rows": 707,
+            "positive": 150,
+            "negative": 557,
+            "accuracy": 0.7128712871287128,
+            "balanced_accuracy": 0.7057330939557152,
+            "macro_f1": 0.6518449517627167,
+            "stress_f1": 0.5060827250608273,
+            "stress_f2": 0.6039488966318235,
+            "stress_recall": 0.6933333333333334,
+            "stress_precision": 0.39846743295019155,
+            "false_positive_rate": 0.28186714542190305,
+            "pr_auc": 0.6060119478718481,
+            "roc_auc": 0.7585158587672053,
+            "brier": 0.2927594017561926,
+            "log_loss": 1.7127844939804306,
+            "ece_10bins": 0.290361558731281,
+            "confusion_matrix": [
+              [
+                400,
+                157
+              ],
+              [
+                46,
+                104
+              ]
+            ],
+            "participants": 3,
+            "participant_balanced_accuracy": 0.8012489448420267
+          },
+          "wesad": {
+            "rows": 3107,
+            "positive": 927,
+            "negative": 2180,
+            "accuracy": 0.895397489539749,
+            "balanced_accuracy": 0.865005492711024,
+            "macro_f1": 0.8724439686344359,
+            "stress_f1": 0.8183342649524874,
+            "stress_f2": 0.8008752735229759,
+            "stress_recall": 0.7896440129449838,
+            "stress_precision": 0.8491879350348028,
+            "false_positive_rate": 0.05963302752293578,
+            "pr_auc": 0.9078506129013469,
+            "roc_auc": 0.9501796264956504,
+            "brier": 0.08079294673336637,
+            "log_loss": 0.26506970332153956,
+            "ece_10bins": 0.04221585530828683,
+            "confusion_matrix": [
+              [
+                2050,
+                130
+              ],
+              [
+                195,
+                732
+              ]
+            ],
+            "participants": 15,
+            "participant_balanced_accuracy": 0.8640988853315582
+          }
+        },
+        "policy_overall": {
+          "rows": 3854,
+          "positive": 1078,
+          "negative": 2776,
+          "accuracy": 0.8575505967825636,
+          "balanced_accuracy": 0.8157210224933568,
+          "macro_f1": 0.8204980523554346,
+          "stress_f1": 0.738944365192582,
+          "stress_f2": 0.7279370432827431,
+          "stress_recall": 0.7207792207792207,
+          "stress_precision": 0.7580487804878049,
+          "false_positive_rate": 0.0893371757925072,
+          "pr_auc": 0.7546657925915299,
+          "roc_auc": 0.9042996423091112,
+          "brier": 0.11989756333390257,
+          "log_loss": 0.5316128236715472,
+          "ece_10bins": 0.08162931961050934,
+          "confusion_matrix": [
+            [
+              2528,
+              248
+            ],
+            [
+              301,
+              777
+            ]
+          ]
+        },
+        "policy_group_balanced_accuracy": 0.843815920848422,
+        "potential_high_pairs": 82
+      },
+      "extra": {
+        "overall": {
+          "rows": 3854,
+          "positive": 1078,
+          "negative": 2776,
+          "accuracy": 0.816554229372081,
+          "balanced_accuracy": 0.7580410275192078,
+          "macro_f1": 0.7654473670505466,
+          "stress_f1": 0.6559610705596107,
+          "stress_f2": 0.6371714879939497,
+          "stress_recall": 0.6252319109461967,
+          "stress_precision": 0.6898669396110543,
+          "false_positive_rate": 0.10914985590778098,
+          "pr_auc": 0.6967081326723199,
+          "roc_auc": 0.8561102853507134,
+          "brier": 0.15118188334888996,
+          "log_loss": 0.4671154786869701,
+          "ece_10bins": 0.12260389753504122,
+          "confusion_matrix": [
+            [
+              2473,
+              303
+            ],
+            [
+              404,
+              674
+            ]
+          ]
+        },
+        "by_cohort": {
+          "field": {
+            "rows": 40,
+            "positive": 1,
+            "negative": 39,
+            "accuracy": 0.9,
+            "balanced_accuracy": 0.46153846153846156,
+            "macro_f1": 0.47368421052631576,
+            "stress_f1": 0.0,
+            "stress_f2": 0.0,
+            "stress_recall": 0.0,
+            "stress_precision": 0.0,
+            "false_positive_rate": 0.07692307692307693,
+            "pr_auc": 0.0625,
+            "roc_auc": 0.6153846153846153,
+            "brier": 0.12180905290890318,
+            "log_loss": 0.41643135459056213,
+            "ece_10bins": 0.29759158939816577,
+            "confusion_matrix": [
+              [
+                36,
+                3
+              ],
+              [
+                1,
+                0
+              ]
+            ],
+            "participants": 12,
+            "participant_balanced_accuracy": 0.7361111111111112
+          },
+          "legacy": {
+            "rows": 707,
+            "positive": 150,
+            "negative": 557,
+            "accuracy": 0.8005657708628006,
+            "balanced_accuracy": 0.783309395571514,
+            "macro_f1": 0.7405666638039397,
+            "stress_f1": 0.6158038147138964,
+            "stress_f2": 0.6915544675642595,
+            "stress_recall": 0.7533333333333333,
+            "stress_precision": 0.5207373271889401,
+            "false_positive_rate": 0.1867145421903052,
+            "pr_auc": 0.5915119688365249,
+            "roc_auc": 0.7545302214242969,
+            "brier": 0.2540395668261732,
+            "log_loss": 0.707511297922925,
+            "ece_10bins": 0.33373126411950177,
+            "confusion_matrix": [
+              [
+                453,
+                104
+              ],
+              [
+                37,
+                113
+              ]
+            ],
+            "participants": 3,
+            "participant_balanced_accuracy": 0.8484129811205596
+          },
+          "wesad": {
+            "rows": 3107,
+            "positive": 927,
+            "negative": 2180,
+            "accuracy": 0.8191181203733505,
+            "balanced_accuracy": 0.7576348683233871,
+            "macro_f1": 0.7711044868467278,
+            "stress_f1": 0.666270783847981,
+            "stress_f2": 0.6282194848824189,
+            "stress_recall": 0.6051779935275081,
+            "stress_precision": 0.7410832232496698,
+            "false_positive_rate": 0.08990825688073395,
+            "pr_auc": 0.7934553096727733,
+            "roc_auc": 0.8970928218679177,
+            "brier": 0.1281546966733703,
+            "log_loss": 0.4130657589457523,
+            "ece_10bins": 0.11179171517019942,
+            "confusion_matrix": [
+              [
+                1984,
+                196
+              ],
+              [
+                366,
+                561
+              ]
+            ],
+            "participants": 15,
+            "participant_balanced_accuracy": 0.7558164539084287
+          }
+        },
+        "policy_overall": {
+          "rows": 3854,
+          "positive": 1078,
+          "negative": 2776,
+          "accuracy": 0.7719252724442138,
+          "balanced_accuracy": 0.6181178588805184,
+          "macro_f1": 0.6284350252723094,
+          "stress_f1": 0.3975325565455792,
+          "stress_f2": 0.30897080758576606,
+          "stress_recall": 0.2690166975881262,
+          "stress_precision": 0.7611548556430446,
+          "false_positive_rate": 0.032780979827089336,
+          "pr_auc": 0.6967081326723199,
+          "roc_auc": 0.8561102853507134,
+          "brier": 0.15118188334888996,
+          "log_loss": 0.4671154786869701,
+          "ece_10bins": 0.12260389753504122,
+          "confusion_matrix": [
+            [
+              2685,
+              91
+            ],
+            [
+              788,
+              290
+            ]
+          ]
+        },
+        "policy_group_balanced_accuracy": 0.7700265005248079,
+        "potential_high_pairs": 8
+      }
+    },
+    {
+      "seed": 20261205,
+      "logistic": {
+        "overall": {
+          "rows": 3854,
+          "positive": 1078,
+          "negative": 2776,
+          "accuracy": 0.8367929423975091,
+          "balanced_accuracy": 0.8421655536723466,
+          "macro_f1": 0.8126701279621149,
+          "stress_f1": 0.745447187373533,
+          "stress_f2": 0.8071866783523225,
+          "stress_recall": 0.8543599257884972,
+          "stress_precision": 0.6611629576453697,
+          "false_positive_rate": 0.17002881844380405,
+          "pr_auc": 0.7852332006781066,
+          "roc_auc": 0.9220635529558955,
+          "brier": 0.1232151639777825,
+          "log_loss": 0.5279990557641255,
+          "ece_10bins": 0.11760016861454152,
+          "confusion_matrix": [
+            [
+              2304,
+              472
+            ],
+            [
+              157,
+              921
+            ]
+          ]
+        },
+        "by_cohort": {
+          "field": {
+            "rows": 40,
+            "positive": 1,
+            "negative": 39,
+            "accuracy": 0.925,
+            "balanced_accuracy": 0.47435897435897434,
+            "macro_f1": 0.4805194805194805,
+            "stress_f1": 0.0,
+            "stress_f2": 0.0,
+            "stress_recall": 0.0,
+            "stress_precision": 0.0,
+            "false_positive_rate": 0.05128205128205128,
+            "pr_auc": 0.03333333333333333,
+            "roc_auc": 0.2564102564102564,
+            "brier": 0.08515307888600554,
+            "log_loss": 0.37216415239083794,
+            "ece_10bins": 0.09644212386817592,
+            "confusion_matrix": [
+              [
+                37,
+                2
+              ],
+              [
+                1,
+                0
+              ]
+            ],
+            "participants": 12,
+            "participant_balanced_accuracy": 0.8194444444444445
+          },
+          "legacy": {
+            "rows": 707,
+            "positive": 150,
+            "negative": 557,
+            "accuracy": 0.5912305516265912,
+            "balanced_accuracy": 0.728396169958109,
+            "macro_f1": 0.5773778867136194,
+            "stress_f1": 0.5008635578583766,
+            "stress_f2": 0.7045675413022352,
+            "stress_recall": 0.9666666666666667,
+            "stress_precision": 0.337995337995338,
+            "false_positive_rate": 0.5098743267504489,
+            "pr_auc": 0.7856550277783267,
+            "roc_auc": 0.9174985038898864,
+            "brier": 0.28986152747321614,
+            "log_loss": 1.625206322094821,
+            "ece_10bins": 0.3599789413643586,
+            "confusion_matrix": [
+              [
+                273,
+                284
+              ],
+              [
+                5,
+                145
+              ]
+            ],
+            "participants": 3,
+            "participant_balanced_accuracy": 0.8232027216942229
+          },
+          "wesad": {
+            "rows": 3107,
+            "positive": 927,
+            "negative": 2180,
+            "accuracy": 0.8915352429996781,
+            "balanced_accuracy": 0.8758939263481884,
+            "macro_f1": 0.8718398271709961,
+            "stress_f1": 0.8215987294865008,
+            "stress_f2": 0.8308351177730193,
+            "stress_recall": 0.837108953613808,
+            "stress_precision": 0.8066528066528067,
+            "false_positive_rate": 0.0853211009174312,
+            "pr_auc": 0.904101353930014,
+            "roc_auc": 0.953817681581109,
+            "brier": 0.08578468583565163,
+            "log_loss": 0.28033502577993796,
+            "ece_10bins": 0.06292160644430991,
+            "confusion_matrix": [
+              [
+                1994,
+                186
+              ],
+              [
+                151,
+                776
+              ]
+            ],
+            "participants": 15,
+            "participant_balanced_accuracy": 0.8745777239695177
+          }
+        },
+        "policy_overall": {
+          "rows": 3854,
+          "positive": 1078,
+          "negative": 2776,
+          "accuracy": 0.8598858329008822,
+          "balanced_accuracy": 0.8394711762095459,
+          "macro_f1": 0.8305313301575669,
+          "stress_f1": 0.76,
+          "stress_f2": 0.7795404814004376,
+          "stress_recall": 0.7931354359925789,
+          "stress_precision": 0.7295221843003413,
+          "false_positive_rate": 0.11419308357348704,
+          "pr_auc": 0.7852332006781066,
+          "roc_auc": 0.9220635529558955,
+          "brier": 0.1232151639777825,
+          "log_loss": 0.5279990557641255,
+          "ece_10bins": 0.11760016861454152,
+          "confusion_matrix": [
+            [
+              2459,
+              317
+            ],
+            [
+              223,
+              855
+            ]
+          ]
+        },
+        "policy_group_balanced_accuracy": 0.8492454642589636,
+        "potential_high_pairs": 86
+      },
+      "extra": {
+        "overall": {
+          "rows": 3854,
+          "positive": 1078,
+          "negative": 2776,
+          "accuracy": 0.816554229372081,
+          "balanced_accuracy": 0.7705241187384044,
+          "macro_f1": 0.7715223177993584,
+          "stress_f1": 0.6700886607559496,
+          "stress_f2": 0.6676585456574298,
+          "stress_recall": 0.6660482374768089,
+          "stress_precision": 0.6741784037558686,
+          "false_positive_rate": 0.125,
+          "pr_auc": 0.6845210722975297,
+          "roc_auc": 0.871329190570648,
+          "brier": 0.1458610829025849,
+          "log_loss": 0.4537317818472236,
+          "ece_10bins": 0.11747460790885918,
+          "confusion_matrix": [
+            [
+              2429,
+              347
+            ],
+            [
+              360,
+              718
+            ]
+          ]
+        },
+        "by_cohort": {
+          "field": {
+            "rows": 40,
+            "positive": 1,
+            "negative": 39,
+            "accuracy": 0.875,
+            "balanced_accuracy": 0.44871794871794873,
+            "macro_f1": 0.4666666666666667,
+            "stress_f1": 0.0,
+            "stress_f2": 0.0,
+            "stress_recall": 0.0,
+            "stress_precision": 0.0,
+            "false_positive_rate": 0.10256410256410256,
+            "pr_auc": 0.08333333333333333,
+            "roc_auc": 0.717948717948718,
+            "brier": 0.1032956698117253,
+            "log_loss": 0.37335469227255275,
+            "ece_10bins": 0.26690150240493926,
+            "confusion_matrix": [
+              [
+                35,
+                4
+              ],
+              [
+                1,
+                0
+              ]
+            ],
+            "participants": 12,
+            "participant_balanced_accuracy": 0.6527777777777778
+          },
+          "legacy": {
+            "rows": 707,
+            "positive": 150,
+            "negative": 557,
+            "accuracy": 0.7241867043847242,
+            "balanced_accuracy": 0.5326750448833034,
+            "macro_f1": 0.5335228137847028,
+            "stress_f1": 0.23529411764705882,
+            "stress_f2": 0.2127659574468085,
+            "stress_recall": 0.2,
+            "stress_precision": 0.2857142857142857,
+            "false_positive_rate": 0.13464991023339318,
+            "pr_auc": 0.29423399059578126,
+            "roc_auc": 0.6908318372232197,
+            "brier": 0.2170574626750346,
+            "log_loss": 0.6243752895646871,
+            "ece_10bins": 0.24099957002045244,
+            "confusion_matrix": [
+              [
+                482,
+                75
+              ],
+              [
+                120,
+                30
+              ]
+            ],
+            "participants": 3,
+            "participant_balanced_accuracy": 0.695830636188315
+          },
+          "wesad": {
+            "rows": 3107,
+            "positive": 927,
+            "negative": 2180,
+            "accuracy": 0.8368200836820083,
+            "balanced_accuracy": 0.8096216462298229,
+            "macro_f1": 0.8068428855784472,
+            "stress_f1": 0.7307488050982475,
+            "stress_f2": 0.7375643224699828,
+            "stress_recall": 0.7421790722761596,
+            "stress_precision": 0.7196652719665272,
+            "false_positive_rate": 0.12293577981651377,
+            "pr_auc": 0.7308703127195967,
+            "roc_auc": 0.8949412626307612,
+            "brier": 0.13020829114993357,
+            "log_loss": 0.4159365207035932,
+            "ece_10bins": 0.11167753948360823,
+            "confusion_matrix": [
+              [
+                1912,
+                268
+              ],
+              [
+                239,
+                688
+              ]
+            ],
+            "participants": 15,
+            "participant_balanced_accuracy": 0.8071277314398378
+          }
+        },
+        "policy_overall": {
+          "rows": 3854,
+          "positive": 1078,
+          "negative": 2776,
+          "accuracy": 0.7802283341982356,
+          "balanced_accuracy": 0.6417550646142659,
+          "macro_f1": 0.6584961472331794,
+          "stress_f1": 0.45460399227301995,
+          "stress_f2": 0.3687069145602674,
+          "stress_recall": 0.3274582560296846,
+          "stress_precision": 0.7431578947368421,
+          "false_positive_rate": 0.04394812680115274,
+          "pr_auc": 0.6845210722975297,
+          "roc_auc": 0.871329190570648,
+          "brier": 0.1458610829025849,
+          "log_loss": 0.4537317818472236,
+          "ece_10bins": 0.11747460790885918,
+          "confusion_matrix": [
+            [
+              2654,
+              122
+            ],
+            [
+              725,
+              353
+            ]
+          ]
+        },
+        "policy_group_balanced_accuracy": 0.7467805136182356,
+        "potential_high_pairs": 6
+      }
+    }
+  ],
+  "selected_export": {
+    "model_version": "shared_lr_all15_wesad_v2",
+    "native": {
+      "family": "logistic",
+      "effective_inputs": 39,
+      "quantized": false,
+      "scaler_exported": true,
+      "iterations": 100000,
+      "host_mean_us": 0.040948,
+      "table_bytes": 1228,
+      "vectors": 4370,
+      "max_probability_error": 7.771561172376096e-16,
+      "class_mismatches": 0,
+      "header": "candidate_linear.h",
+      "header_sha256": "278a11b9ab8e67b2a8f3ca2f4bcb418bb849044deeaabf855ab231effb9e8c31",
+      "host_only": true,
+      "esp_measured": false
+    },
+    "python_single_row_ms_p50": 2.9937,
+    "python_single_row_ms_p95": 3.5259449999999997,
+    "historical_vectors": 3854,
+    "synthetic_probes": 516,
+    "esp_flashed": false,
+    "independent_accuracy_claim": false
+  },
+  "alternative_cost": {
+    "family": "extra",
+    "spec": {
+      "name": "extra_96_7_5",
+      "family": "extra",
+      "params": {
+        "n_estimators": 96,
+        "max_depth": 7,
+        "min_samples_leaf": 5
+      }
+    },
+    "threshold": 0.6,
+    "native": {
+      "nodes": 10954,
+      "trees": 96,
+      "effective_features": 39,
+      "cutoff_boundary_checks": 16287,
+      "production_header_written": false,
+      "family": "extra",
+      "iterations": 100000,
+      "host_mean_us": 2.09397,
+      "table_bytes": 263372,
+      "vectors": 3855,
+      "max_probability_error": 6.661338147750939e-16,
+      "class_mismatches": 0,
+      "header": "candidate_forest.h",
+      "header_sha256": "33d93830bda0e84b37b2208be8fda00a5a3076b3b2a8b3852ac94e30da714c04",
+      "host_only": true,
+      "esp_measured": false
+    },
+    "python_single_row_ms_p50": 6.32135,
+    "python_single_row_ms_p95": 10.187,
+    "selection_changed": false,
+    "training_accuracy_reported": false
+  },
+  "model_version": "shared_lr_all15_wesad_v2",
+  "class_threshold": 0.76,
+  "fit_rows": 3854,
+  "baseline_cost": {
+    "model_version": "shared_stress_all15_wesad_refit_v1",
+    "native": {
+      "nodes": 2822,
+      "trees": 64,
+      "effective_features": 39,
+      "cutoff_boundary_checks": 4137,
+      "production_header_written": false,
+      "family": "extra",
+      "iterations": 100000,
+      "host_mean_us": 0.816247,
+      "table_bytes": 68140,
+      "vectors": 3855,
+      "max_probability_error": 1.0824674490095276e-15,
+      "class_mismatches": 0,
+      "header": "candidate_forest.h",
+      "header_sha256": "47394f45c2ada5a6e3392f6cf2077a6f28eb9e5d787fadc38103d08fadd8952e",
+      "host_only": true,
+      "esp_measured": false
+    },
+    "selection_changed": false
+  },
+  "application_policy": "shared-alert-v2; unchanged"
+}

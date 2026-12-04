@@ -1,4 +1,9 @@
 #include "communication/telemetry_serializer.h"
+#include "shared_model_active.h"
+#include "processing/shared_features.h"
+#include "processing/shared_model_explanation.h"
+#include "processing/ai_result.h"
+#include "processing/alert_policy.h"
 #include <iostream>
 #include <cstdlib>
 
@@ -75,7 +80,8 @@ int main() {
   check(packet["signal_quality"]["hr"]["sample_count"] == 400, "HR count missing on wire");
   check(packet["signal_quality"]["acceleration"]["sample_count"] == 400 &&
         packet["signal_quality"]["rotation"]["sample_count"] == 400, "IMU counts missing");
-  check(packet["schema_version"] == "1.2" && close(packet["signal_quality"]["hr"]["score"].as<float>(), .8f),
+  check(packet["schema_version"] == "1.3" && packet["inference"].isNull() &&
+      close(packet["signal_quality"]["hr"]["score"].as<float>(), .8f),
       "version/score lost");
   packet = emit(snapshot, 10001);
   check(packet["signal_quality"]["hr"]["sample_count"].isNull(), "stale count exposed as fresh");
@@ -90,5 +96,60 @@ int main() {
   snapshot = captureTelemetrySnapshot(ppg, imu, gsr, 9000, 9000, full, full, full, full);
   packet = emit(snapshot, 9000);
   check(packet["signal_quality"]["rotation"]["score"].isNull(), "gyro calibration scored");
+  snapshot.hasAiLifecycle=snapshot.hasModelPrediction=true;
+  snapshot.modelVersion="shared_stress_all15_wesad_refit_v1";
+  snapshot.featureVersion="shared-stress-1hz-v1";snapshot.policyVersion="shared-model-v1";
+  snapshot.predictionState="CALIBRATING";snapshot.aiWindowSeconds=9;snapshot.aiNextInferenceMs=51000;
+  packet=emit(snapshot,9000);
+  check(packet["inference"]["sequence"]==0 && packet["inference"]["lifecycle"]["window_seconds"]==9,
+        "authoritative warmup lost");
+  snapshot.inferenceSequence=1;snapshot.inferenceAtBootMs=80000;snapshot.aiWindowEndBootMs=80000;
+  snapshot.aiWindowSeconds=60;
+  snapshot.predictionState="ATTENTION";snapshot.predictionProbability=snapshot.rawProbability=.7f;
+  snapshot.aiTier="MODERATE";
+  packet=emit(snapshot,90000);
+  check(packet["inference"]["lifecycle"]["tier"]=="MODERATE","authoritative tier lost");
+  snapshot.capturedAtMs=90000;snapshot.aiGraceRemainingMs=5200;
+  packet=emit(snapshot,90200);
+  check(packet["inference"]["lifecycle"]["version"]==2 &&
+        packet["inference"]["lifecycle"]["grace_remaining_ms"]==5000,
+        "measurement grace lost or snapshot age not deducted");
+  packet=emit(snapshot,96000);
+  check(packet["inference"]["lifecycle"]["grace_remaining_ms"]==0,"expired grace underflowed");
+  check(packet["prediction"]["probability"].isNull() && packet["prediction"]["state"]=="UNCERTAIN" &&
+        packet["inference"]["raw_probability"].isNull(),"expired held prediction presented as active");
+  snapshot.aiLifecycleVersion=3;snapshot.policyVersion="shared-alert-v2";
+  snapshot.hrQuality.score=.2f;snapshot.hrQuality.reason=asd::QualityReason::WeakSignal;
+  snapshot.aiMeasurementId=8;snapshot.aiMeasurementState="WARMING";
+  snapshot.aiResetReason="NEW_SUBJECT";snapshot.aiWindowSeconds=18;snapshot.aiNextInferenceMs=42000;
+  snapshot.aiGraceRemainingMs=0;snapshot.aiWindowEndBootMs=0;snapshot.inferenceAtBootMs=0;
+  snapshot.predictionState="CALIBRATING";snapshot.predictionProbability=snapshot.rawProbability=-1;
+  snapshot.aiTier="NONE";
+  packet=emit(snapshot,90000);
+  check(packet["inference"]["lifecycle"]["measurement_id"]=="8","measurement ID lost");
+  snapshot.aiWindowSeconds=60;snapshot.aiNextInferenceMs=10000;
+  snapshot.aiWindowEndBootMs=snapshot.inferenceAtBootMs=90000;
+  snapshot.aiMeasurementState="READY";snapshot.policyProbabilityPpm=470000;snapshot.modelClass=1;
+  snapshot.predictionState="NORMAL";snapshot.predictionProbability=snapshot.rawProbability=.47f;
+  packet=emit(snapshot,90000);
+  check(packet["inference"]["lifecycle"]["model_class"]==1 && packet["prediction"]["state"]=="NORMAL",
+      "research class incorrectly became alert tier");
+  // Actual selected model and feature extractor -> unchanged serializer/schema.
+  asd::SharedFeatures features;
+  for(uint64_t t=30000;t<90000;t+=1000)features.add(t,{{1800.,.1,.2,9.81,75.}});
+  features.flush(90000);double values[32];features.extract(values);
+  const double probability=active_shared_model::predict(values);
+  snapshot.modelVersion=active_shared_model::kModelVersion;
+  snapshot.policyProbabilityPpm=asd::AlertPolicy::ppm(probability);
+  snapshot.modelClass=probability>=active_shared_model::kClassThreshold?1:0;
+  snapshot.predictionProbability=float(snapshot.policyProbabilityPpm)/1000000.f;
+  snapshot.rawProbability=static_cast<float>(probability);
+  snapshot.explanation=asd::explainSharedModel(values);
+  const auto tier=asd::AlertPolicy::transition(asd::AiStressTier::NONE,snapshot.policyProbabilityPpm);
+  snapshot.aiTier=asd::stressTierName(tier);
+  snapshot.predictionState=tier==asd::AiStressTier::NONE?"NORMAL":"ATTENTION";
+  packet=emit(snapshot,90000);
+  check(packet["model_version"]==active_shared_model::kModelVersion,"selected model metadata lost");
+  check(packet["inference"]["lifecycle"]["model_class"]==snapshot.modelClass,"selected class threshold lost");
   std::cout << "PASS: " << cases << " measurement quality cases\n";
 }
